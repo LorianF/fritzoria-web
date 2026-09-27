@@ -48,12 +48,50 @@ test('real HTTP 404 and metadata for absent products; valid product still 200',a
 });
 test('guest gates have h1, ebook add/buy disabled, promo has no unusable copy action',async()=>{
   const c=await context();const p=await c.newPage();
+  await p.goto(base+'/masuk?next=/checkout');
+  await p.getByRole('button',{name:'Jelajahi tanpa akun'}).click();
+  await p.waitForURL('**/katalog');
+  assert.equal(await p.evaluate(()=>JSON.parse(localStorage.getItem('fritzoria-store-v2')).session),null);
   for(const path of ['/akun','/pesanan','/checkout']){await p.goto(base+path);await p.locator('main h1').waitFor();assert.equal(await p.locator('main h1').count(),1);}
   await p.goto(base+'/buku/laut-bercerita');await p.getByRole('radio',{name:'E-book',exact:true}).check();
   assert.ok(await p.getByRole('button',{name:'Tambah ke keranjang',exact:true}).first().isDisabled());
   assert.ok(await p.getByRole('button',{name:'Beli sekarang',exact:true}).isDisabled());
   await p.goto(base+'/promo');await p.getByRole('heading',{name:'Harga pilihan hari ini'}).waitFor();assert.equal(await p.getByRole('button',{name:'Salin kode'}).count(),0);
   await p.goto(base+'/baca/pride-and-prejudice');await p.locator('.reading-page h1').waitFor();assert.ok(!(await p.locator('.reading-page > p').allTextContents()).includes(']'));
+  await c.close();
+});
+test('account data stays out of localStorage and address success waits for Supabase',async()=>{
+  const c=await context(true);const p=await c.newPage();
+  let received,finish;
+  const called=new Promise(resolve=>{received=resolve;});
+  const release=new Promise(resolve=>{finish=resolve;});
+  await c.route('**/rest/v1/rpc/replace_my_addresses',async route=>{
+    received(route.request().postDataJSON());
+    await release;
+    await route.fulfill({json:null});
+  });
+  await p.goto(base+'/akun/alamat');
+  await p.getByRole('button',{name:'Tambah alamat'}).click();
+  await p.locator('input[name=label]').fill('Rumah');
+  await p.locator('input[name=name]').fill('QA Admin');
+  await p.locator('input[name=phone]').fill('081234567890');
+  await p.locator('input[name=province]').fill('Jawa Tengah');
+  await p.locator('input[name=city]').fill('Semarang');
+  await p.locator('input[name=postal]').fill('50275');
+  await p.locator('textarea[name=street]').fill('Jalan Pengujian Nomor 10');
+  await p.getByRole('button',{name:'Simpan alamat'}).click();
+  const body=await called;
+  assert.equal(body.p_addresses[0].street,'Jalan Pengujian Nomor 10');
+  assert.ok(await p.getByRole('dialog').isVisible(),'dialog closes before database acknowledgement');
+  finish();
+  await p.getByRole('dialog').waitFor({state:'hidden'});
+  const stored=await p.evaluate(()=>JSON.parse(localStorage.getItem('fritzoria-store-v2')));
+  assert.equal(stored.session,null);
+  assert.deepEqual(stored.addresses,[]);
+  assert.deepEqual(stored.profiles,[]);
+  await p.getByRole('button',{name:'Keluar'}).click();
+  await p.waitForURL(base+'/');
+  assert.equal(await p.evaluate(()=>sessionStorage.getItem('fritzoria-private-v1')),null);
   await c.close();
 });
 test('admin product layout fits mobile/tablet/desktop and customers load remotely',async()=>{

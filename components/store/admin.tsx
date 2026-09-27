@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import NextImage from "next/image";
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -1096,10 +1097,13 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
                 }}
               />
               {cover && (
-                <img
+                <NextImage
                   src={cover}
                   alt="Pratinjau sampul"
                   className="upload-preview"
+                  width={80}
+                  height={100}
+                  unoptimized
                 />
               )}
             </label>

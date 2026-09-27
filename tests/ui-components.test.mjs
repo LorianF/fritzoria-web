@@ -35,17 +35,11 @@ async function readCssTree(directory) {
   return contents.join("\n");
 }
 
-test("emits the catalog's animation and scrolling utilities", async () => {
-  const css = await readCssTree(path.join(root, "dist"));
-
-  assert.match(css, /--tw-enter-opacity/);
-  assert.match(css, /scrollbar-width:\s*thin/);
-  assert.match(css, /scrollbar-width:\s*none/);
-  assert.match(css, /scrollbar-gutter:\s*stable/);
-  assert.match(css, /scroll-fade-reveal-b/);
-  assert.match(css, /mask-image:/);
-  assert.match(css, /tw-shimmer/);
-  assert.match(css, /prefers-reduced-motion:\s*reduce/);
+test("emits the storefront, checkout, support and reader styles", async () => {
+  const css = await readCssTree(path.join(root, ".next", "static"));
+  for (const selector of [".checkout-layout", ".simulation-method", ".support-widget", ".reader-dark", "prefers-reduced-motion:reduce"]) {
+    assert.ok(css.includes(selector), `Missing production CSS: ${selector}`);
+  }
 });
 
 test("forwards progress semantics to the primitive", async () => {

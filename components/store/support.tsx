@@ -233,6 +233,11 @@ function SupportDesk({ compact = false, admin = false }: { compact?: boolean; ad
   );
 }
 
+function AccountScopedSupport(props: { compact?: boolean; admin?: boolean }) {
+  const { state } = useStore();
+  return <SupportDesk key={state.session || "guest"} {...props} />;
+}
+
 export function SupportWidget() {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -242,7 +247,7 @@ export function SupportWidget() {
       {open && (
         <section className="support-widget-panel" aria-label="Chat layanan pelanggan">
           <header><span><Headphones size={19} /><strong>CS Fritzoria</strong></span><button aria-label="Tutup chat" onClick={() => setOpen(false)}><X size={19} /></button></header>
-          <SupportDesk compact />
+          <AccountScopedSupport compact />
         </section>
       )}
       <button className="support-launcher" aria-label={open ? "Tutup chat CS" : "Buka chat CS"} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
@@ -254,9 +259,9 @@ export function SupportWidget() {
 }
 
 export function CustomerSupport() {
-  return <div className="support-page-desk"><SupportDesk /></div>;
+  return <div className="support-page-desk"><AccountScopedSupport /></div>;
 }
 
 export function AdminSupport() {
-  return <div className="panel admin-support"><SupportDesk admin /></div>;
+  return <div className="panel admin-support"><AccountScopedSupport admin /></div>;
 }

@@ -60,8 +60,6 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
-  // Resolve product existence/metadata before streaming so missing slugs return 404.
-  htmlLimitedBots: /.*/,
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

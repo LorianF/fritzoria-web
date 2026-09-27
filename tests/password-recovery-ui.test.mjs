@@ -71,7 +71,7 @@ test('valid recovery session enforces confirmation and updates the password',asy
   await page.goto(base+'/atur-ulang-sandi#type=recovery&access_token=recovery-fixture-token');
   await page.getByLabel('Sandi baru',{exact:true}).waitFor();
   await page.getByLabel('Sandi baru',{exact:true}).fill('sandi-baru-aman');
-  await page.getByLabel('Ulangi sandi baru').fill('berbeda1');
+  await page.getByLabel('Ulangi sandi baru').fill('berbeda-sama1');
   await page.getByRole('button',{name:'Simpan sandi baru'}).click();
   assert.match(await page.locator('.auth-form .form-error').textContent(),/belum sama/);
   await page.getByLabel('Ulangi sandi baru').fill('sandi-baru-aman');

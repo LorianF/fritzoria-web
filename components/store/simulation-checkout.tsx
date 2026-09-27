@@ -67,7 +67,9 @@ function Receipt({value}:{value:Result}){
     <Button disabled={busy} onClick={()=>void refresh()}>{busy?"Memeriksa…":"Periksa status dari Xendit"}</Button>
     {error&&<p role="alert">{error}</p>}
     <p>Status diperiksa otomatis selama halaman terbuka. Gunakan tombol pemeriksaan jika pembaruan tertunda.</p>
-    {result.payment&&["EXPIRED","CANCELED"].includes(result.payment.status)&&<Go href={`/checkout?retry=${result.order.id}`} outline>Coba pembayaran baru</Go>}
+    {((result.payment&&["EXPIRED","CANCELED"].includes(result.payment.status)) ||
+      (!result.payment && /^Xendit menolak (akses|permintaan)/.test(result.order.setup_error || ""))) &&
+      <Go href={`/checkout?retry=${result.order.id}`} outline>Coba pembayaran baru</Go>}
   </section>;
 }
 
@@ -93,7 +95,13 @@ export function SimulationCheckout({onBack}:{onBack:()=>void}){
       const created=await api<Result>("",{key,channel,courier,lines:state.cart,expectedTotal:total.total});
       setResult(created);
       // Preserve the attempt key until an explicit retry after expiry/cancellation.
-    }catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}
+    }catch(e){
+      setError((e as Error).message);
+      try {
+        const saved = JSON.parse(localStorage.getItem(`fritzoria-simulation-attempt:${state.session}`) || "null");
+        if (saved?.key) setResult(await api<Result>(`?id=${saved.key}`));
+      } catch { /* The attempt may not have reached the server. */ }
+    }finally{lock.current=false;setBusy(false);}
   }
   return <div className="wrap checkout-page simulation-checkout">
     <PageHead title="Checkout — Mode Tes" description="Xendit sandbox · Tidak menerima uang sungguhan · Tanpa QRIS"/>

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import {
@@ -206,10 +207,13 @@ export function Cover({
       <button onClick={() => setFail(false)}>Coba lagi</button>
     </div>
   ) : (
-    <img
+    <Image
       loading="lazy"
       src={book.cover}
       alt={`Sampul ${book.title}`}
+      width={300}
+      height={400}
+      unoptimized={!book.cover.startsWith("/") || book.cover.startsWith("//")}
       className={className}
       style={
         book.cover.endsWith("/laut-bercerita.webp")

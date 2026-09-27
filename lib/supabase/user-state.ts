@@ -41,36 +41,34 @@ export async function loadRemoteUserState(){
 
 export async function syncRemoteUserState(previous:State,next:State){
   if(!next.session)return;
+  const profileChanged = JSON.stringify(previous.profiles.find(profile=>profile.email===next.session)) !==
+    JSON.stringify(next.profiles.find(profile=>profile.email===next.session));
+  const addressesChanged = JSON.stringify(previous.addresses.filter(address=>address.email===next.session)) !==
+    JSON.stringify(next.addresses.filter(address=>address.email===next.session));
+  const wishChanged = JSON.stringify(previous.wish) !== JSON.stringify(next.wish);
+  if(!profileChanged&&!addressesChanged&&!wishChanged)return;
   const supabase=getSupabaseBrowserClient();
   const {data:{user}}=await supabase.auth.getUser();
-  if(!user?.email||user.email!==next.session)return;
+  if(!user?.email||user.email!==next.session)throw new Error('Sesi akun tidak valid. Silakan masuk kembali.');
 
   const beforeProfile=previous.profiles.find(profile=>profile.email===user.email);
   const afterProfile=next.profiles.find(profile=>profile.email===user.email);
-  const sessionChanged=previous.session!==next.session;
   const jobs:PromiseLike<unknown>[]=[];
 
-  if(afterProfile&&(sessionChanged||beforeProfile?.name!==afterProfile.name||beforeProfile?.phone!==afterProfile.phone)){
+  if(afterProfile&&(beforeProfile?.name!==afterProfile.name||beforeProfile?.phone!==afterProfile.phone)){
     jobs.push(supabase.from('profiles').update({name:afterProfile.name,phone:afterProfile.phone}).eq('id',user.id));
   }
 
-  const beforeAddresses=previous.addresses.filter(address=>address.email===user.email);
   const afterAddresses=next.addresses.filter(address=>address.email===user.email);
-  if(sessionChanged||JSON.stringify(beforeAddresses)!==JSON.stringify(afterAddresses)){
-    const removed=beforeAddresses.filter(address=>!afterAddresses.some(item=>item.id===address.id)).map(address=>address.id);
-    if(removed.length)jobs.push(supabase.from('addresses').delete().in('id',removed));
-    if(afterAddresses.length){
-      await supabase.from('addresses').update({is_primary:false}).eq('user_id',user.id);
-      jobs.push(supabase.from('addresses').upsert(afterAddresses.map(address=>({
-        id:address.id,user_id:user.id,label:address.label,recipient_name:address.name,
+  if(addressesChanged){
+    jobs.push(supabase.rpc('replace_my_addresses',{p_addresses:afterAddresses.map(address=>({
+        id:address.id,label:address.label,recipient_name:address.name,
         phone:address.phone,city:address.city,province:address.province,
         postal_code:address.postal,street:address.street,is_primary:address.primary,
-        updated_at:new Date().toISOString(),
-      }))));
-    }
+      }))}));
   }
 
-  const added=next.wish.filter(slug=>sessionChanged||!previous.wish.includes(slug));
+  const added=next.wish.filter(slug=>!previous.wish.includes(slug));
   const removed=previous.wish.filter(slug=>!next.wish.includes(slug));
   if(added.length){
     const result=await supabase.from('books').select('id').in('slug',added);

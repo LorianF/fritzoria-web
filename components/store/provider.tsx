@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast, Toaster } from "sonner";
+import { useRouter } from "next/navigation";
 import initial from "@/lib/store/catalog.json";
 import type { State, Book, Format, OrderStatus } from "@/lib/store/types";
 import { available } from "@/lib/store/logic";
@@ -21,6 +22,7 @@ import {
 } from "@/lib/supabase/user-state";
 const KEY = "fritzoria-store-v2";
 const CART_KEY = "fritzoria-cart-v1";
+const PRIVATE_KEY = "fritzoria-private-v1";
 const blank: State = {
   version: 2,
   profiles: [],
@@ -58,6 +60,31 @@ const blank: State = {
   subscribed: [],
 };
 type Update = (fn: (s: State) => State) => void;
+type UpdateAccount = (fn: (s: State) => State) => Promise<void>;
+const guestEntries = <T,>(values: Record<string, T>) =>
+  Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("guest:")));
+function persistState(next: State) {
+  const safe = {
+    ...blank,
+    cart: next.cart,
+    seen: next.seen,
+    progress: guestEntries(next.progress),
+    bookmarks: guestEntries(next.bookmarks),
+  };
+  localStorage.setItem(KEY, JSON.stringify(safe));
+  localStorage.setItem(CART_KEY, JSON.stringify(next.cart));
+  if (next.session) {
+    sessionStorage.setItem(PRIVATE_KEY, JSON.stringify({
+      email: next.session,
+      reviews: next.reviews,
+      progress: next.progress,
+      bookmarks: next.bookmarks,
+      subscribed: next.subscribed,
+    }));
+  } else {
+    sessionStorage.removeItem(PRIVATE_KEY);
+  }
+}
 const Context = createContext<{
   state: State;
   ready: boolean;
@@ -72,11 +99,13 @@ const Context = createContext<{
   refreshBooks: () => Promise<void>;
   acceptBooks: (books: Book[], deletedSlug?: string) => void;
   update: Update;
+  updateAccount: UpdateAccount;
   add: (slug: string, format: Format, qty?: number) => boolean;
   wish: (slug: string) => void;
   transition: (id: string, status: OrderStatus, reason?: string) => Promise<boolean>;
 } | null>(null);
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [state, setState] = useState<State>(blank);
   const [ready, setReady] = useState(false);
   const [accountReady, setAccountReady] = useState(false);
@@ -141,24 +170,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (state.session && accountReady) void refreshOrders();
   }, [state.session, accountReady, refreshOrders]);
-  const update: Update = (fn) => {
+  const update: Update = useCallback((fn) => {
     const previous = ref.current;
-    const next = fn(previous);
+    const proposed = fn(previous);
+    const signingOut = Boolean(previous.session && proposed.session === null);
+    const next = signingOut ? { ...blank, cart: proposed.cart, seen: proposed.seen,
+      progress: guestEntries(proposed.progress),
+      bookmarks: guestEntries(proposed.bookmarks) } : proposed;
     ref.current = next;
     setState(next);
-    void syncRemoteUserState(previous, next).catch(() =>
-      toast.error("Perubahan belum tersinkron ke akun. Coba lagi."),
-    );
-    if (previous.session && next.session === null)
-      void getSupabaseBrowserClient().auth.signOut();
+    if (signingOut) {
+      setIsAdmin(false);
+      setAccountReady(true);
+      setOrdersReady(false);
+      setOrdersError("");
+      void getSupabaseBrowserClient().auth.signOut().catch(() =>
+        toast.error("Sesi belum dapat ditutup. Coba keluar kembali."),
+      );
+    }
     try {
-      localStorage.setItem(KEY, JSON.stringify(next));
-      localStorage.setItem(CART_KEY, JSON.stringify(next.cart));
+      persistState(next);
     } catch {
       toast.error(
         "Penyimpanan perangkat penuh. Perubahan ini hanya tersimpan selama halaman terbuka.",
       );
     }
+  }, []);
+  const accountQueue = useRef<Promise<void>>(Promise.resolve());
+  const updateAccount: UpdateAccount = (fn) => {
+    const job = accountQueue.current.then(async () => {
+      const previous = ref.current;
+      if (!previous.session) throw new Error("Silakan masuk kembali.");
+      const next = fn(previous);
+      await syncRemoteUserState(previous, next);
+      if (ref.current.session !== previous.session)
+        throw new Error("Akun berubah saat menyimpan. Muat ulang dan coba lagi.");
+      const merged = { ...ref.current, profiles: next.profiles,
+        addresses: next.addresses, wish: next.wish };
+      ref.current = merged;
+      setState(merged);
+      try { persistState(merged); } catch {
+        toast.error("Data tersimpan di akun, tetapi cache perangkat belum diperbarui.");
+      }
+    });
+    accountQueue.current = job.catch(() => {});
+    return job;
   };
   useEffect(() => {
     try {
@@ -177,15 +233,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             const candidate = JSON.parse(savedCart);
             if (Array.isArray(candidate)) cart = candidate;
           }
-          const next = { ...blank, ...parsed, cart };
+          const next = {
+            ...blank,
+            cart,
+            seen: Array.isArray(parsed.seen) ? parsed.seen : [],
+            progress: guestEntries((parsed.progress || {}) as Record<string, number>),
+            bookmarks: guestEntries((parsed.bookmarks || {}) as Record<string, number[]>),
+          };
           ref.current = next;
-          setState(next);
+          queueMicrotask(() => setState(next));
+          localStorage.setItem(KEY, JSON.stringify(next));
         } else toast.info("Data lama tidak kompatibel. Sesi baru digunakan.");
       }
     } catch {
       toast.error("Data lokal tidak dapat dibaca. Sesi baru digunakan.");
     }
-    setReady(true);
+    queueMicrotask(() => setReady(true));
     const sync = (e: StorageEvent) => {
       if (e.key === KEY && e.newValue) {
         try {
@@ -196,8 +259,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               const candidate = JSON.parse(savedCart);
               if (Array.isArray(candidate)) n.cart = candidate;
             }
-            ref.current = n;
-            setState(n);
+            const next = { ...ref.current, cart: n.cart, seen: n.seen || [],
+              progress: { ...ref.current.progress, ...guestEntries((n.progress || {}) as Record<string, number>) },
+              bookmarks: { ...ref.current.bookmarks, ...guestEntries((n.bookmarks || {}) as Record<string, number[]>) } };
+            ref.current = next;
+            setState(next);
           }
         } catch {}
       }
@@ -206,15 +272,33 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const supabase = getSupabaseBrowserClient();
     const adopt = (email: string | null, name = "") => {
       const current = ref.current;
+      let privateState: Partial<State> = {};
+      if (email && current.session !== email) {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(PRIVATE_KEY) || "null");
+          if (saved?.email === email) privateState = {
+            reviews: Array.isArray(saved.reviews) ? saved.reviews : [],
+            progress: saved.progress || {},
+            bookmarks: saved.bookmarks || {},
+            subscribed: Array.isArray(saved.subscribed) ? saved.subscribed : [],
+          };
+        } catch {}
+      }
+      const base = current.session === email ? current : {
+        ...blank, cart: current.cart, seen: current.seen,
+        progress: guestEntries(current.progress),
+        bookmarks: guestEntries(current.bookmarks),
+        ...privateState,
+      };
       const profiles =
-        email && !current.profiles.some((p) => p.email === email)
+        email && !base.profiles.some((p) => p.email === email)
           ? [
-              ...current.profiles,
+              ...base.profiles,
               { email, name: name || email.split("@")[0], phone: "" },
             ]
-          : current.profiles;
+          : base.profiles;
       const next = {
-        ...current,
+        ...base,
         profiles,
         session: email,
         orders: current.session === email ? current.orders : [],
@@ -228,7 +312,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setIsAdmin(false);
       }
       try {
-        localStorage.setItem(KEY, JSON.stringify(next));
+        persistState(next);
       } catch {}
     };
     supabase.auth.getSession().then(({ data }) => {
@@ -273,7 +357,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setState(next);
         setIsAdmin(remote.isAdmin);
         try {
-          localStorage.setItem(KEY, JSON.stringify(next));
+          persistState(next);
         } catch {}
       })
       .catch(() => toast.error("Data akun Supabase tidak dapat dimuat."))
@@ -285,7 +369,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   }, [state.session]);
   useEffect(() => {
-    void refreshBooks();
+    const timer = window.setTimeout(() => void refreshBooks(), 0);
+    return () => window.clearTimeout(timer);
   }, [refreshBooks, isAdmin, state.session]);
   const all = (s: State): Book[] =>
     remoteBooks !== null
@@ -323,20 +408,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     toast.success(`${b.title} masuk keranjang`, {
       action: {
         label: "Lihat",
-        onClick: () => window.location.assign("/keranjang"),
+        onClick: () => router.push("/keranjang"),
       },
     });
     return true;
   };
   const wish = (slug: string) => {
     const saved = ref.current.wish.includes(slug);
-    update((s) => ({
+    void updateAccount((s) => ({
       ...s,
       wish: saved ? s.wish.filter((x) => x !== slug) : [...s.wish, slug],
-    }));
-    toast.success(
+    })).then(() => toast.success(
       saved ? "Buku dihapus dari wishlist" : "Buku disimpan ke wishlist",
-    );
+    )).catch((error) => toast.error(error instanceof Error ? error.message : "Wishlist belum tersimpan."));
   };
   const transitionLocks = useRef(new Set<string>());
   const transition = async (id: string, status: OrderStatus, reason = ""): Promise<boolean> => {
@@ -424,6 +508,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         refreshBooks,
         acceptBooks,
         update,
+        updateAccount,
         add,
         wish,
         transition,

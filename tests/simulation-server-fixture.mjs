@@ -6,6 +6,7 @@ globalThis.fetch=async(input,init)=>{
  const h=new Headers(init?.headers),method=init?.method||'GET';
  if(u.pathname==='/auth/v1/user')return Response.json(user);
  if(u.pathname==='/rest/v1/profiles')return Response.json({role:h.get('authorization')==='Bearer customer'?'customer':'admin'});
+ if(u.pathname==='/rest/v1/rpc/consume_server_rate_limit')return Response.json(true);
  if(u.pathname==='/rest/v1/books')return Response.json([{slug:'uji',title:'Buku Uji',physical_price:100000,stock:5,hidden:false,preorder:false}]);
  if(u.pathname==='/rest/v1/rpc/reserve_sandbox_order'){
   const p=JSON.parse(init.body);

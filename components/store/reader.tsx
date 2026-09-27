@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { BookOpen, Bookmark, ArrowLeft, ArrowRight, Search, Sun, Moon, Type } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { BookOpen, Bookmark, ArrowLeft, ArrowRight } from 'lucide-react';
 import { Progress } from '@/components/ui/progress';
 import { useStore } from './provider';
 import { Button, Input, Go, PageHead, Blank, Cover, Pick, Crumbs } from './shared';
@@ -11,13 +11,16 @@ const FREE = 'pride-and-prejudice';
 export function DigitalShelf() { const { state, books } = useStore(); const [q, setQ] = useState(''); const owned = [...new Set(state.orders.filter(o => o.email === state.session && isPaid(o)).flatMap(o => o.lines.filter(l => l.format === 'ebook').map(l => l.slug)))]; return <div className="wrap"><Crumbs items={[["Rak digital", ""]]}/><PageHead title="Rak digital" eyebrow="SELALU ADA HALAMAN BERIKUTNYA" description="Koleksi pembelian digital dan bacaan klasik gratis."/><section className="free-reader-banner"><BookOpen size={38}/><div><p className="eyebrow">BACA GRATIS · KLASIK DOMAIN PUBLIK</p><h2>Pride and Prejudice</h2><p>Jane Austen · English · Teks lengkap dari Project Gutenberg</p></div><Go href={`/baca/${FREE}`}>Baca sekarang <ArrowRight size={16}/></Go></section><div className="section-head"><h2>E-book milikmu</h2><Input className="shelf-search" value={q} onChange={e => setQ(e.target.value)} aria-label="Cari di rak digital" placeholder="Cari judul di rak"/></div>{!state.session ? <Blank title="Masuk untuk membuka koleksimu" text="Pembelian e-book belum tersedia. Bacaan klasik gratis tetap bisa dibaca tanpa masuk." href="/masuk?next=/rak-digital" cta="Masuk"/> : owned.length ? <><div className="shelf-grid">{owned.map(slug => books.find(b => b.slug === slug)).filter(b => b && b.title.toLowerCase().includes(q.toLowerCase())).map(b => <article className="panel" key={b!.slug}><Cover book={b!}/><h3>{b!.title}</h3><p className="muted">{b!.author}</p><span className="small-tag">Pembelian demo</span><Go href={`/baca/${b!.slug}`}>Buka akses digital</Go></article>)}</div>{!owned.some(slug => books.find(b => b.slug === slug)?.title.toLowerCase().includes(q.toLowerCase())) && <p className="notice">Tidak ada judul yang cocok. Coba kata pencarian lain.</p>}</> : <Blank title="Belum ada e-book yang dibeli" text="Pembelian e-book belum tersedia. Nikmati Pride and Prejudice gratis melalui reader." href="/katalog?format=ebook" cta="Jelajahi e-book"/>}</div>; }
 export function Reader({ slug }: {
     slug: string;
-}) { const { state, update, books } = useStore(); const book = books.find(b => b.slug === slug); const owns = state.orders.some(o => o.email === state.session && isPaid(o) && o.lines.some(l => l.slug === slug && l.format === 'ebook')); const key = `${state.session || 'guest'}:${slug}`; const [pages, setPages] = useState<{
+}) { const { state, update, books } = useStore(); const book = books.find(b => b.slug === slug); const owns = state.orders.some(o => o.email === state.session && isPaid(o) && o.lines.some(l => l.slug === slug && l.format === 'ebook')); const key = `${state.session || 'guest'}:${slug}`; const [freePages, setFreePages] = useState<{
     chapter: string;
     text: string;
-}[]>([]); const [error, setError] = useState(''); const [retry, setRetry] = useState(0); const [size, setSize] = useState(19); const [theme, setTheme] = useState('light'); const [q, setQ] = useState(''); const page = state.progress[key] || 0; const bookmarks = state.bookmarks[key] || []; useEffect(() => { if (slug !== FREE) {
-    if (book?.readerText && owns) {
-        const paragraphs = book.readerText.split(/\n\s*\n/).filter(Boolean);
-        let chunks: {
+}[]>([]); const [error, setError] = useState(''); const [retry, setRetry] = useState(0); const [size, setSize] = useState(19); const [theme, setTheme] = useState('light'); const [q, setQ] = useState(''); const page = state.progress[key] || 0; const bookmarks = state.bookmarks[key] || [];
+ const readerText = book?.readerText;
+ const bookTitle = book?.title;
+ const bookPages = useMemo(() => {
+    if (!readerText || !owns) return [];
+        const paragraphs = readerText.split(/\n\s*\n/).filter(Boolean);
+        const chunks: {
             chapter: string;
             text: string;
         }[] = [];
@@ -25,7 +28,7 @@ export function Reader({ slug }: {
         let count = 0;
         for (const p of paragraphs) {
             if (count + p.split(/\s+/).length > 450 && buf.length) {
-                chunks.push({ chapter: book.title, text: buf.join('\n\n') });
+                chunks.push({ chapter: bookTitle || '', text: buf.join('\n\n') });
                 buf = [];
                 count = 0;
             }
@@ -33,13 +36,13 @@ export function Reader({ slug }: {
             count += p.split(/\s+/).length;
         }
         if (buf.length)
-            chunks.push({ chapter: book.title, text: buf.join('\n\n') });
-        setPages(chunks);
-    }
-    return;
-} const ctrl = new AbortController(); fetch('/reader/pride-and-prejudice.json', { signal: ctrl.signal }).then(r => { if (!r.ok)
-    throw Error('Bacaan tidak dapat dimuat.'); return r.json(); }).then(data => setPages(data.map((p: {chapter:string;text:string}) => ({...p,text:cleanReaderText(p.text)})))).catch(e => { if (e.name !== 'AbortError')
-    setError('Bacaan tidak dapat dimuat. Coba lagi.'); }); return () => ctrl.abort(); }, [slug, retry, book?.readerText, owns]); const goto = (n: number) => { update(s => ({ ...s, progress: { ...s.progress, [key]: Math.max(0, Math.min(pages.length - 1, n)) } })); window.scrollTo({ top: 0, behavior: 'smooth' }); }; if (slug !== FREE && (!book?.readerText || !owns)) {
+            chunks.push({ chapter: bookTitle || '', text: buf.join('\n\n') });
+        return chunks;
+ }, [readerText, bookTitle, owns]);
+ const pages = slug === FREE ? freePages : bookPages;
+ useEffect(() => { if (slug !== FREE) return; const ctrl = new AbortController(); fetch('/reader/pride-and-prejudice.json', { signal: ctrl.signal }).then(r => { if (!r.ok)
+    throw Error('Bacaan tidak dapat dimuat.'); return r.json(); }).then(data => setFreePages(data.map((p: {chapter:string;text:string}) => ({...p,text:cleanReaderText(p.text)})))).catch(e => { if (e.name !== 'AbortError')
+    setError('Bacaan tidak dapat dimuat. Coba lagi.'); }); return () => ctrl.abort(); }, [slug, retry]); const goto = (n: number) => { update(s => ({ ...s, progress: { ...s.progress, [key]: Math.max(0, Math.min(pages.length - 1, n)) } })); window.scrollTo({ top: 0, behavior: 'smooth' }); }; if (slug !== FREE && (!book?.readerText || !owns)) {
     const b = books.find(b => b.slug === slug);
     const owned = state.orders.some(o => o.email === state.session && isPaid(o) && o.lines.some(l => l.slug === slug && l.format === 'ebook'));
     return <div className="wrap"><Crumbs items={[["Rak digital", "/rak-digital"], [b?.title || 'Akses buku', ""]]}/><Blank title={owned ? `${b?.title || 'Buku'} — akses demo` : 'E-book belum ada di rakmu'} text={owned ? 'Pembelian digital telah tercatat. Naskah berhak cipta tidak disertakan dalam demo ini. Coba fitur reader lengkap menggunakan Pride and Prejudice.' : 'Pembelian e-book belum tersedia. Buka rak digital untuk bacaan klasik gratis.'} href={owned ? `/baca/${FREE}` : '/katalog?format=ebook'} cta={owned ? 'Coba reader klasik' : 'Jelajahi e-book'}/></div>;

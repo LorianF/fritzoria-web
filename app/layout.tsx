@@ -6,9 +6,7 @@ import { SupportWidget } from "@/components/store/support";
 export const metadata: Metadata = {
   title: "Fritzoria — Toko Buku Fisik & Digital",
   description: "Temukan buku fisik dan e-book pilihan di Fritzoria.",
-  other: {
-    "codex-preview": "development",
-  },
+  other: process.env.NODE_ENV === "development" ? { "codex-preview": "development" } : undefined,
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",

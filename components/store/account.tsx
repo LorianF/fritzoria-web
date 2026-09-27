@@ -77,8 +77,9 @@ export function AddressEditor({
   onClose: () => void;
   address?: Address;
 }) {
-  const { state, update } = useStore();
+  const { state, updateAccount } = useStore();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="address-dialog">
@@ -91,7 +92,7 @@ export function AddressEditor({
         <form
           key={address?.id || "new"}
           className="form-grid"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             const fd = new FormData(e.currentTarget);
             const v = (k: string) => String(fd.get(k) || "").trim();
@@ -128,21 +129,29 @@ export function AddressEditor({
               setError("Kode pos harus 5 digit.");
               return;
             }
-            update((s) => ({
-              ...s,
-              addresses: [
-                ...s.addresses
-                  .filter((a) => a.id !== data.id)
-                  .map((a) =>
-                    a.email === s.session && data.primary
-                      ? { ...a, primary: false }
-                      : a,
-                  ),
-                data,
-              ],
-            }));
-            toast.success("Alamat tersimpan.");
-            onClose();
+            setBusy(true);
+            setError("");
+            try {
+              await updateAccount((s) => ({
+                ...s,
+                addresses: [
+                  ...s.addresses
+                    .filter((a) => a.id !== data.id)
+                    .map((a) =>
+                      a.email === s.session && data.primary
+                        ? { ...a, primary: false }
+                        : a,
+                    ),
+                  data,
+                ],
+              }));
+              toast.success("Alamat tersimpan.");
+              onClose();
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : "Alamat belum tersimpan. Coba lagi.");
+            } finally {
+              setBusy(false);
+            }
           }}
         >
           {[
@@ -187,8 +196,8 @@ export function AddressEditor({
               {error}
             </p>
           )}
-          <Button type="submit" className="span-two">
-            Simpan alamat
+          <Button type="submit" className="span-two" disabled={busy}>
+            {busy ? "Menyimpan…" : "Simpan alamat"}
           </Button>
         </form>
       </DialogContent>
@@ -196,7 +205,7 @@ export function AddressEditor({
   );
 }
 export function Auth({ mode = "masuk", turnstileSiteKey }: { mode?: string; turnstileSiteKey?: string }) {
-  const { state, update } = useStore();
+  const { update } = useStore();
   const router = useRouter();
   const params = useSearchParams();
   const [error, setError] = useState("");
@@ -396,21 +405,10 @@ export function Auth({ mode = "masuk", turnstileSiteKey }: { mode?: string; turn
           variant="outline"
           className="wide"
           onClick={() => {
-            const email = "pembaca@fritzoria.example";
-            if (!state.profiles.some((p) => p.email === email))
-              update((s) => ({
-                ...s,
-                profiles: [
-                  ...s.profiles,
-                  { email, name: "Pembaca Fritzoria", phone: "" },
-                ],
-                session: email,
-              }));
-            else update((s) => ({ ...s, session: email }));
-            router.push(next);
+            router.push("/katalog");
           }}
         >
-          Coba tanpa akun <ArrowRight size={16} />
+          Jelajahi tanpa akun <ArrowRight size={16} />
         </Button>
         <p className="muted center">
           {register ? "Sudah punya akun?" : "Belum punya akun?"}{" "}
@@ -590,7 +588,7 @@ const menu = [
   ["Pengaturan", "/akun/pengaturan", Settings],
 ] as const;
 export function Account({ section = "ringkasan" }: { section?: string }) {
-  const { state, update, isAdmin } = useStore();
+  const { state, update, updateAccount, isAdmin } = useStore();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [address, setAddress] = useState<Address | undefined>();
@@ -762,16 +760,17 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
                       {!a.primary && (
                         <Button
                           variant="ghost"
-                          onClick={() =>
-                            update((s) => ({
+                          onClick={() => {
+                            void updateAccount((s) => ({
                               ...s,
                               addresses: s.addresses.map((x) =>
                                 x.email === s.session
                                   ? { ...x, primary: x.id === a.id }
                                   : x,
                               ),
-                            }))
-                          }
+                            })).then(() => toast.success("Alamat utama diperbarui."))
+                              .catch((cause) => toast.error(cause instanceof Error ? cause.message : "Alamat utama belum tersimpan."));
+                          }}
                         >
                           Jadikan utama
                         </Button>
@@ -779,12 +778,13 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
                       <Confirm
                         title="Hapus alamat?"
                         text="Alamat pada pesanan sebelumnya tetap tersimpan."
-                        action={() =>
-                          update((s) => ({
+                        action={() => {
+                          void updateAccount((s) => ({
                             ...s,
                             addresses: s.addresses.filter((x) => x.id !== a.id),
-                          }))
-                        }
+                          })).then(() => toast.success("Alamat dihapus."))
+                            .catch((cause) => toast.error(cause instanceof Error ? cause.message : "Alamat belum terhapus."));
+                        }}
                       >
                         <Button variant="ghost">Hapus</Button>
                       </Confirm>
@@ -806,26 +806,30 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
             <>
               <form
                 className="panel form-stack"
-                onSubmit={(e) => {
+                onSubmit={async (e) => {
                   e.preventDefault();
                   const f = new FormData(e.currentTarget);
                   if (!String(f.get("name") || "").trim()) {
                     toast.error("Nama tidak boleh kosong.");
                     return;
                   }
-                  update((s) => ({
-                    ...s,
-                    profiles: s.profiles.map((p) =>
-                      p.email === profile.email
-                        ? {
-                            ...p,
-                            name: String(f.get("name")).trim(),
-                            phone: String(f.get("phone")).trim(),
-                          }
-                        : p,
-                    ),
-                  }));
-                  toast.success("Profil diperbarui.");
+                  try {
+                    await updateAccount((s) => ({
+                      ...s,
+                      profiles: s.profiles.map((p) =>
+                        p.email === profile.email
+                          ? {
+                              ...p,
+                              name: String(f.get("name")).trim(),
+                              phone: String(f.get("phone")).trim(),
+                            }
+                          : p,
+                      ),
+                    }));
+                    toast.success("Profil diperbarui.");
+                  } catch (cause) {
+                    toast.error(cause instanceof Error ? cause.message : "Profil belum tersimpan.");
+                  }
                 }}
               >
                 <h2>Profil pembaca</h2>

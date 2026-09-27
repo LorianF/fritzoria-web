@@ -1,33 +1,24 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import test from "node:test";
 
-const developmentPreviewMeta =
-  /<meta(?=[^>]*\bname=["']codex-preview["'])(?=[^>]*\bcontent=["']development["'])[^>]*>/i;
-
-test("renders development preview metadata", async () => {
-  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
-  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
-  const { default: worker } = await import(workerUrl.href);
-
-  const response = await worker.fetch(
-    new Request("http://localhost/", {
-      headers: { accept: "text/html" },
-    }),
-    {
-      ASSETS: {
-        fetch: async () => new Response("Not found", { status: 404 }),
-      },
-    },
-    {
-      waitUntil() {},
-      passThroughOnException() {},
-    },
-  );
-
-  assert.equal(response.status, 200);
-  assert.match(
-    response.headers.get("content-type") ?? "",
-    /^text\/html\b/i,
-  );
-  assert.match(await response.text(), developmentPreviewMeta);
+test("production HTML includes Fritzoria metadata without a development marker", async () => {
+  const base = "http://127.0.0.1:5178";
+  const server = spawn(process.execPath, [
+    "node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "5178",
+  ], { stdio: "ignore", windowsHide: true });
+  try {
+    let response;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      try { response = await fetch(base); break; } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.ok(response, "Production server did not start");
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /<title>Fritzoria/);
+    assert.doesNotMatch(html, /name="codex-preview"/);
+  } finally {
+    server.kill();
+  }
 });
