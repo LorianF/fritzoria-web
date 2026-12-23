@@ -10,8 +10,22 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  let key: string;
   try {
-    const key = liveKey();
+    key = liveKey();
+  } catch (error) {
+    return Response.json(
+      {
+        error:
+          error instanceof PaymentLiveError
+            ? error.message
+            : "Webhook Xendit Live belum aktif.",
+      },
+      { status: error instanceof PaymentLiveError ? error.status : 503 },
+    );
+  }
+
+  try {
     const expected = liveWebhookToken();
     if (!expected) {
       return Response.json(
