@@ -1,14 +1,25 @@
 "use client";
 import { useState } from "react";
-import { Printer, Truck } from "lucide-react";
+import { Copy, Printer, RotateCcw, Truck } from "lucide-react";
+import { toast } from "sonner";
 import type { Order } from "@/lib/store/types";
 import { money } from "@/lib/store/logic";
 import { useStore } from "./provider";
 import { Button, Go, PageHead } from "./shared";
 import { Confirm } from "./account";
+import { OrderStepper } from "./commerce";
+
+async function copyValue(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success(`${label} disalin.`);
+  } catch {
+    toast.info(`${label}: ${value}`);
+  }
+}
 
 export function CodOrder({ order: o }: { order: Order }) {
-  const { transition } = useStore();
+  const { books, add, transition } = useStore();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const change = async (status: Order["status"]) => {
@@ -19,16 +30,38 @@ export function CodOrder({ order: o }: { order: Order }) {
       setBusy(false);
     }
   };
+  const reorder = () => {
+    let added = 0;
+    for (const l of o.lines) {
+      const b = books.find((item) => item.slug === l.slug && !item.hidden);
+      if (b && l.format === "fisik" && !b.preorder && b.stock > 0) {
+        if (add(l.slug, "fisik", Math.min(l.qty, b.stock))) added++;
+      }
+    }
+    if (!added) toast.info("Buku dalam pesanan ini sedang habis atau tidak tersedia.");
+  };
   return (
     <div className="wrap">
       <PageHead
         title={o.id}
         description="Pesanan tersimpan · Bayar di tempat (COD)"
       >
-        <Go href={`/invoice/${o.id}`} outline>
-          <Printer size={16} /> Invoice
-        </Go>
+        <div className="button-row">
+          <Button
+            variant="outline"
+            onClick={() => void copyValue(o.id, "Nomor pesanan")}
+          >
+            <Copy size={15} /> Salin nomor
+          </Button>
+          <Button variant="outline" onClick={reorder}>
+            <RotateCcw size={15} /> Pesan lagi
+          </Button>
+          <Go href={`/invoice/${o.id}`} outline>
+            <Printer size={16} /> Invoice
+          </Go>
+        </div>
       </PageHead>
+      <OrderStepper status={o.status} />
       <section className="panel">
         <h2>Status: {o.status}</h2>
         <p>
@@ -60,13 +93,22 @@ export function CodOrder({ order: o }: { order: Order }) {
         </p>
         <p>Pengiriman: {o.courier}</p>
         {o.trackingNumber && (
-          <p className="notice">
-            <Truck size={15} style={{ display: "inline", marginRight: 6 }} />
-            <strong>
-              {o.trackingCourier ? `${o.trackingCourier} · ` : ""}Resi:{" "}
-              {o.trackingNumber}
-            </strong>
-          </p>
+          <div className="notice tracking-notice">
+            <span>
+              <Truck size={15} style={{ display: "inline", marginRight: 6 }} />
+              <strong>
+                {o.trackingCourier ? `${o.trackingCourier} · ` : ""}Resi:{" "}
+                {o.trackingNumber}
+              </strong>
+            </span>
+            <button
+              type="button"
+              className="copy-chip"
+              onClick={() => void copyValue(o.trackingNumber!, "Nomor resi")}
+            >
+              <Copy size={13} /> Salin resi
+            </button>
+          </div>
         )}
         {o.note && <p>Catatan: {o.note}</p>}
         {o.returnReason && <p>Alasan retur: {o.returnReason}</p>}

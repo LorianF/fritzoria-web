@@ -15,6 +15,11 @@ import {
   SlidersHorizontal,
   Grid2X2,
   List,
+  ShieldCheck,
+  Headphones,
+  ShoppingBag,
+  Tag,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -46,6 +51,7 @@ import {
   unit,
   isPaid,
   isEbookPurchasable,
+  isVoucherAvailable,
 } from "@/lib/store/logic";
 import type { Format } from "@/lib/store/types";
 import {
@@ -54,10 +60,15 @@ import {
 } from "@/lib/supabase/store-features";
 
 export function Home() {
-  const { books, state } = useStore();
+  const { books, state, update } = useStore();
   const live = books.filter((b) => !b.hidden);
   const hero = live.find((b) => b.slug === "laut-bercerita") || live[0];
   const featured = live.filter((b) => b.featured);
+  const recentlyViewed = state.seen
+    .map((slug) => live.find((b) => b.slug === slug))
+    .filter((b): b is (typeof live)[number] => Boolean(b))
+    .slice(0, 6);
+  const activeVouchers = state.vouchers.filter((v) => isVoucherAvailable(v));
   return (
     <div className="wrap">
       <section className="home-hero">
@@ -86,6 +97,53 @@ export function Home() {
           ))}
         </div>
       </section>
+      <div className="trust-strip" aria-label="Keunggulan Fritzoria">
+        <div>
+          <Truck size={18} />
+          <span>
+            <strong>Gratis ongkir</strong>
+            <small>Belanja mulai Rp250.000</small>
+          </span>
+        </div>
+        <div>
+          <ShieldCheck size={18} />
+          <span>
+            <strong>Identitas terverifikasi</strong>
+            <small>Edisi & sumber katalog jelas</small>
+          </span>
+        </div>
+        <div>
+          <BookOpen size={18} />
+          <span>
+            <strong>Reader lintas perangkat</strong>
+            <small>Progres & bookmark tersinkron</small>
+          </span>
+        </div>
+        <div>
+          <Headphones size={18} />
+          <span>
+            <strong>Chat CS langsung</strong>
+            <small>Bantuan pesanan & retur cepat</small>
+          </span>
+        </div>
+      </div>
+      {activeVouchers.length > 0 && (
+        <section className="home-voucher-strip" aria-label="Voucher aktif">
+          <div className="home-voucher-copy">
+            <Tag size={17} />
+            <span>
+              <strong>Promo voucher aktif:</strong>{" "}
+              {activeVouchers
+                .slice(0, 2)
+                .map((v) => `${v.code} (−${v.percent}%)`)
+                .join(" · ")}
+            </span>
+          </div>
+          <Link href="/promo" className="text-link">
+            Lihat semua promo <ArrowRight size={15} />
+          </Link>
+        </section>
+      )}
       <div className="category-strip">
         {[
           "Novel Indonesia",
@@ -173,6 +231,24 @@ export function Home() {
         books={live.filter((b) => /Novel|Sastra|Fiksi|Manga/.test(b.category)).slice(6)}
         href="/katalog"
       />
+      {recentlyViewed.length > 0 && (
+        <section className="collection" aria-label="Baru saja kamu lihat">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">LANJUTKAN MENJELAJAH</p>
+              <h2>Baru saja kamu lihat</h2>
+            </div>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => update((s) => ({ ...s, seen: [] }))}
+            >
+              Hapus riwayat
+            </button>
+          </div>
+          <Grid books={recentlyViewed} />
+        </section>
+      )}
       <Newsletter />
     </div>
   );
@@ -247,7 +323,7 @@ export function Catalog({
   wish?: boolean;
   author?: string;
 }) {
-  const { books, state } = useStore();
+  const { books, state, add } = useStore();
   const params = useSearchParams();
   const router = useRouter();
   const q = params.get("q") || "";
@@ -324,6 +400,42 @@ export function Catalog({
                 ? cat
                 : "Jelajahi semua buku";
 
+  const activeFilters: { key: string; label: string }[] = [];
+  if (q) activeFilters.push({ key: "q", label: `Cari: "${q}"` });
+  if (cat !== "all") activeFilters.push({ key: "kategori", label: cat });
+  if (format !== "all")
+    activeFilters.push({
+      key: "format",
+      label: format === "ebook" ? "E-book" : "Buku fisik",
+    });
+  if (lang !== "all") activeFilters.push({ key: "bahasa", label: lang });
+  if (max !== "all")
+    activeFilters.push({ key: "harga", label: `≤ ${money(Number(max))}` });
+  if (stock) activeFilters.push({ key: "stok", label: "Stok tersedia" });
+  if (rated) activeFilters.push({ key: "rating", label: "Rating ≥ 4★" });
+  if (collection)
+    activeFilters.push({
+      key: "koleksi",
+      label: collection === "pilihan" ? "Pilihan Fritzoria" : "Preorder",
+    });
+
+  const moveAllWishlistToCart = () => {
+    const candidates = list.filter((b) => !b.preorder && b.stock > 0);
+    if (!candidates.length) {
+      toast.info("Belum ada buku fisik yang tersedia stoknya di wishlist.");
+      return;
+    }
+    let addedCount = 0;
+    for (const b of candidates) {
+      if (add(b.slug, "fisik", 1)) addedCount++;
+    }
+    if (addedCount > 0) {
+      toast.success(`${addedCount} buku dari wishlist masuk keranjang.`, {
+        action: { label: "Keranjang", onClick: () => router.push("/keranjang") },
+      });
+    }
+  };
+
   return (
     <div className="wrap">
       <Crumbs items={[[wish ? "Wishlist" : "Katalog", ""]]} />
@@ -331,7 +443,13 @@ export function Catalog({
         title={title}
         eyebrow={author ? "KOLEKSI PENULIS" : "RAK FRITZORIA"}
         description={`${list.length} judul · Harga dan ketersediaan diperiksa saat checkout`}
-      />
+      >
+        {wish && list.length > 0 && (
+          <Button onClick={moveAllWishlistToCart}>
+            <ShoppingBag size={16} /> Pindahkan semua ke keranjang
+          </Button>
+        )}
+      </PageHead>
       <div className={`catalog-layout ${wish || author ? "no-sidebar" : ""}`}>
         {!wish && !author && (
           <aside className={`filters ${showFilters ? "open" : ""}`}>
@@ -457,6 +575,27 @@ export function Catalog({
               </Button>
             </div>
           </div>
+          {!wish && !author && activeFilters.length > 0 && (
+            <div className="active-filters" aria-label="Filter aktif">
+              {activeFilters.map((f) => (
+                <button
+                  type="button"
+                  key={f.key}
+                  className="filter-chip"
+                  onClick={() => change(f.key, "")}
+                >
+                  {f.label} <X size={13} />
+                </button>
+              ))}
+              <button
+                type="button"
+                className="text-link"
+                onClick={() => router.push("/katalog")}
+              >
+                Reset semua
+              </button>
+            </div>
+          )}
           {shown.length ? (
             <div className={view === "list" ? "list-view" : ""}>
               <Grid
@@ -465,14 +604,30 @@ export function Catalog({
               />
             </div>
           ) : (
-            <Blank
-              title={
-                wish
-                  ? "Wishlist masih kosong"
-                  : "Belum ada buku yang cocok"
-              }
-              text="Coba kategori lain atau ubah filter pencarian."
-            />
+            <>
+              <Blank
+                title={
+                  wish
+                    ? "Wishlist masih kosong"
+                    : "Belum ada buku yang cocok"
+                }
+                text="Coba kategori lain atau ubah filter pencarian."
+              />
+              {!wish && cats.length > 0 && (
+                <div className="active-filters" aria-label="Kategori populer">
+                  <span className="muted small">Coba kategori populer:</span>
+                  {cats.slice(0, 6).map((c) => (
+                    <Link
+                      key={c}
+                      href={`/katalog?kategori=${encodeURIComponent(c)}`}
+                      className="filter-chip"
+                    >
+                      {c}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </>
           )}
           {pages > 1 && (
             <Pagination className="pagination">
@@ -722,15 +877,22 @@ export function Product({ slug }: { slug: string }) {
               </span>
             </p>
           )}
-          <p className="stock-line">
+          <p className={`stock-line${format === "fisik" && b.stock > 0 && b.stock < 5 ? " stock-urgent" : ""}`}>
             {format === "ebook"
               ? ebookAllowed
                 ? "Tersedia · akses instan setelah pembayaran online"
                 : "Pembelian e-book belum tersedia"
-              : b.stock
-                ? `${b.stock} tersedia`
-                : "Stok habis"}
+              : b.stock > 0 && b.stock < 5
+                ? `Tersisa ${b.stock} buku — segera pesan sebelum habis`
+                : b.stock
+                  ? `${b.stock} tersedia`
+                  : "Stok habis"}
           </p>
+          {format === "fisik" && (
+            <p className="muted small" style={{ marginBottom: 14 }}>
+              Gratis ongkir mulai belanja Rp250.000
+            </p>
+          )}
           {b.preorder && (
             <p className="notice">
               Preorder belum dapat dipesan · estimasi tersedia{" "}
@@ -848,6 +1010,30 @@ export function Product({ slug }: { slug: string }) {
           </TabsContent>
           <TabsContent value="ulasan">
             <h2>Catatan para pembaca</h2>
+            {rs.length > 0 && (
+              <div className="rating-breakdown" aria-label="Distribusi rating">
+                <div className="rating-score">
+                  <strong>{r.rating.toFixed(1)}</strong>
+                  <span>{"★".repeat(Math.round(r.rating))}</span>
+                  <small>{rs.length} ulasan terverifikasi</small>
+                </div>
+                <div className="rating-bars">
+                  {[5, 4, 3, 2, 1].map((stars) => {
+                    const count = rs.filter((item) => item.rating === stars).length;
+                    const pct = Math.round((count / rs.length) * 100);
+                    return (
+                      <div className="rating-bar-row" key={stars}>
+                        <span>{stars}★</span>
+                        <div>
+                          <i style={{ width: `${pct}%` }} />
+                        </div>
+                        <small>{count}</small>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {!rs.length && (
               <p className="muted">
                 Belum ada ulasan. Pembeli dengan pesanan terkonfirmasi dapat

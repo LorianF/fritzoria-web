@@ -607,6 +607,17 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
     );
   const orders = state.orders.filter((o) => o.email === profile.email);
   const addresses = state.addresses.filter((a) => a.email === profile.email);
+  const notifications = orders
+    .flatMap((o) =>
+      o.history.map((h, i) => ({
+        key: `${o.id}-${i}-${h.date}`,
+        orderId: o.id,
+        status: h.status,
+        date: h.date,
+        method: o.method,
+      })),
+    )
+    .sort((a, b) => b.date.localeCompare(a.date));
   return (
     <div className="wrap">
       <Crumbs
@@ -869,27 +880,25 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
           )}
           {section === "notifikasi" && (
             <div className="notifications">
-              {orders.length ? (
-                orders.flatMap((o) =>
-                  o.history.map((h, i) => (
-                    <Link
-                      href={`/pesanan/${o.id}`}
-                      key={`${o.id}-${i}`}
-                      className="panel"
-                    >
-                      <Bell size={20} />
-                      <div>
-                        <strong>
-                          {o.id}: {h.status}
-                        </strong>
-                        <p className="muted">
-                          {new Date(h.date).toLocaleString("id-ID")}
-                        </p>
-                      </div>
-                      <ArrowRight size={16} />
-                    </Link>
-                  )),
-                )
+              {notifications.length ? (
+                notifications.map((n) => (
+                  <Link
+                    href={`/pesanan/${n.orderId}`}
+                    key={n.key}
+                    className="panel"
+                  >
+                    <Bell size={20} />
+                    <div>
+                      <strong>
+                        {n.orderId}: {n.status}
+                      </strong>
+                      <p className="muted">
+                        {new Date(n.date).toLocaleString("id-ID")} · {n.method}
+                      </p>
+                    </div>
+                    <ArrowRight size={16} />
+                  </Link>
+                ))
               ) : (
                 <p className="muted">
                   Belum ada notifikasi. Perubahan status pesanan akan tampil di

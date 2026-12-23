@@ -16,6 +16,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   cartError,
   isEbookPurchasable,
+  isVoucherAvailable,
   isVoucherExpired,
   money,
   totals,
@@ -131,9 +132,10 @@ export function LiveCheckout({
       ? `Minimum transaksi untuk ${selectedMethod.label} adalah ${money(selectedMethod.min)}.`
       : "");
 
-  function applyVoucher() {
+  const availableVouchers = state.vouchers.filter((v) => isVoucherAvailable(v));
+  function applyVoucher(overrideCode?: string) {
     setVoucherError("");
-    const code = voucherInput.trim().toUpperCase();
+    const code = (overrideCode ?? voucherInput).trim().toUpperCase();
     if (!code) {
       setAppliedCode("");
       return;
@@ -155,6 +157,7 @@ export function LiveCheckout({
       setVoucherError(`Minimum belanja untuk ${code} adalah ${money(found.min)}.`);
       return;
     }
+    setVoucherInput(code);
     setAppliedCode(code);
     toast.success(`Voucher ${code} diterapkan.`);
   }
@@ -540,11 +543,32 @@ export function LiveCheckout({
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={applyVoucher}
+                onClick={() => applyVoucher()}
               >
                 Pakai
               </Button>
             </div>
+            {availableVouchers.length > 0 && (
+              <div className="voucher-chips" aria-label="Pilih voucher cepat">
+                {availableVouchers.map((v) => {
+                  const eligible = voucherUsable(v, total.subtotal);
+                  return (
+                    <button
+                      type="button"
+                      key={v.code}
+                      disabled={busy}
+                      className={`voucher-chip${appliedCode === v.code ? " active" : ""}${!eligible ? " muted-chip" : ""}`}
+                      onClick={() => applyVoucher(v.code)}
+                    >
+                      <strong>{v.code}</strong>
+                      <span>
+                        −{v.percent}%{eligible ? "" : ` (min ${money(v.min)})`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {appliedCode && total.discount > 0 && (
               <p className="small muted" style={{ marginTop: 8 }}>
                 Voucher <strong>{appliedCode}</strong> aktif (−{money(total.discount)}).{" "}

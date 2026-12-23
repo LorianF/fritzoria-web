@@ -280,3 +280,15 @@ export async function subscribeRemoteNewsletter(email: string): Promise<"created
   }
   return "created";
 }
+
+export type NewsletterSubscriber = { email: string; created_at: string };
+
+export async function loadNewsletterSubscribers(): Promise<NewsletterSubscriber[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("newsletter_subscribers")
+    .select("email,created_at")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) throw new Error(error.message || "Daftar pelanggan newsletter tidak dapat dimuat.");
+  return (data || []) as NewsletterSubscriber[];
+}

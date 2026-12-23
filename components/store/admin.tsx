@@ -12,6 +12,9 @@ import {
   Star,
   MessageSquare,
   Plus,
+  Minus,
+  Download,
+  Mail,
   ArrowLeft,
   Tags,
   ArrowRight,
@@ -54,16 +57,21 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   saveBook,
   setBookHidden,
+  updateBookStock,
   deleteBook,
   bookError,
 } from "@/lib/supabase/admin-books";
 import {
   createRemoteVoucher,
   deleteRemoteVoucher,
+  loadNewsletterSubscribers,
   moderateRemoteReview,
   saveStoreBanner,
   toggleRemoteVoucher,
+  type NewsletterSubscriber,
 } from "@/lib/supabase/store-features";
+import { ordersToCsv, subscribersToCsv } from "@/lib/store/admin-analytics";
+import { AdminSalesChart } from "./admin-charts";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
 const sections = [
@@ -119,6 +127,9 @@ export function Admin({ section = "" }: { section?: string }) {
   const [customers, setCustomers] = useState<Profile[]>([]);
   const [customersError, setCustomersError] = useState("");
   const [customersReady, setCustomersReady] = useState(false);
+  const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
+  const [subscribersReady, setSubscribersReady] = useState(false);
+  const [methodFilter, setMethodFilter] = useState("all");
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
@@ -128,6 +139,14 @@ export function Admin({ section = "" }: { section?: string }) {
         if (error) setCustomersError("Pelanggan tidak dapat dimuat. Muat ulang halaman.");
         else { setCustomers(data || []); setCustomersError(""); }
         setCustomersReady(true);
+      });
+    loadNewsletterSubscribers()
+      .then((list) => {
+        if (active) setSubscribers(list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setSubscribersReady(true);
       });
     return () => { active = false; };
   }, [isAdmin]);
@@ -202,6 +221,30 @@ export function Admin({ section = "" }: { section?: string }) {
   const paid = state.orders.filter(isPaid);
   const currentOrder = state.orders.find((o) => o.id === order);
   const titles = sections.find(([, s]) => s === section)?.[0] || "Ringkasan";
+  const lowStockBooks = books
+    .filter((b) => !b.hidden && b.stock < 5)
+    .sort((a, b) => a.stock - b.stock);
+  const filteredOrders = state.orders.filter(
+    (o) =>
+      (filter === "all" || o.status === filter) &&
+      (methodFilter === "all" ||
+        (methodFilter === "COD" && o.method === "COD") ||
+        (methodFilter === "Xendit" && o.method.startsWith("Xendit"))) &&
+      `${o.id} ${o.name} ${o.email} ${o.trackingNumber || ""}`
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+  );
+  function downloadCsv(filename: string, csv: string) {
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
   return (
     <SidebarProvider>
       <Sidebar className="admin-sidebar">
@@ -325,6 +368,45 @@ export function Admin({ section = "" }: { section?: string }) {
                   </Go>
                 </section>
               </div>
+              <AdminSalesChart orders={state.orders} />
+              {lowStockBooks.length > 0 && (
+                <section className="panel">
+                  <div className="section-head">
+                    <div>
+                      <p className="eyebrow">PERINGATAN INVENTARIS</p>
+                      <h2>Stok menipis (&lt; 5 eksemplar)</h2>
+                    </div>
+                    <Go href="/admin/produk" outline>
+                      Semua produk
+                    </Go>
+                  </div>
+                  <div className="low-stock-list">
+                    {lowStockBooks.slice(0, 6).map((b) => (
+                      <div className="low-stock-row" key={b.slug}>
+                        <div>
+                          <strong>{b.title}</strong>
+                          <small className="muted">
+                            {b.author} · Tersisa {b.stock} buku
+                          </small>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            void mutate(async () => {
+                              acceptBooks([await updateBookStock(b.slug, b.stock + 5)]);
+                              toast.success(`Stok ${b.title} ditambah +5.`);
+                            })
+                          }
+                        >
+                          +5 stok
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
             </>
           )}
           {section === "produk" && (
@@ -435,7 +517,35 @@ export function Admin({ section = "" }: { section?: string }) {
                     </TableCell>
                     <TableCell>{b.category}</TableCell>
                     <TableCell>{money(b.price)}</TableCell>
-                    <TableCell>{b.stock}</TableCell>
+                    <TableCell>
+                      <div className="stock-quick">
+                        <button
+                          type="button"
+                          aria-label={`Kurangi stok ${b.title}`}
+                          disabled={busy || b.stock <= 0}
+                          onClick={() =>
+                            void mutate(async () => {
+                              acceptBooks([await updateBookStock(b.slug, b.stock - 1)]);
+                            })
+                          }
+                        >
+                          <Minus size={13} />
+                        </button>
+                        <span className={b.stock < 5 ? "stock-low" : ""}>{b.stock}</span>
+                        <button
+                          type="button"
+                          aria-label={`Tambah stok ${b.title}`}
+                          disabled={busy}
+                          onClick={() =>
+                            void mutate(async () => {
+                              acceptBooks([await updateBookStock(b.slug, b.stock + 1)]);
+                            })
+                          }
+                        >
+                          <Plus size={13} />
+                        </button>
+                      </div>
+                    </TableCell>
                     <TableCell>
                       <span className="small-tag">
                         {b.hidden
@@ -541,8 +651,18 @@ export function Admin({ section = "" }: { section?: string }) {
                 <Input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari ID, nama, atau email"
+                  placeholder="Cari ID, nama, email, atau resi"
                   aria-label="Cari pesanan admin"
+                />
+                <Pick
+                  value={methodFilter}
+                  onChange={setMethodFilter}
+                  label="Filter metode bayar"
+                  options={[
+                    ["all", "Semua metode"],
+                    ["COD", "COD"],
+                    ["Xendit", "Xendit Online"],
+                  ]}
                 />
                 <Pick
                   value={filter}
@@ -561,6 +681,17 @@ export function Admin({ section = "" }: { section?: string }) {
                     "Dikembalikan",
                   ].map((s) => [s, s === "all" ? "Semua status" : s])}
                 />
+                <Button
+                  variant="outline"
+                  disabled={!filteredOrders.length}
+                  onClick={() => {
+                    const stamp = new Date().toISOString().slice(0, 10);
+                    downloadCsv(`fritzoria-pesanan-${stamp}.csv`, ordersToCsv(filteredOrders));
+                    toast.success(`${filteredOrders.length} pesanan diekspor ke CSV.`);
+                  }}
+                >
+                  <Download size={15} /> Export CSV
+                </Button>
               </div>
               <DataTable
                 heads={[
@@ -572,15 +703,7 @@ export function Admin({ section = "" }: { section?: string }) {
                   "Tindakan",
                 ]}
               >
-                {state.orders
-                  .filter(
-                    (o) =>
-                      (filter === "all" || o.status === filter) &&
-                      `${o.id} ${o.name} ${o.email}`
-                        .toLowerCase()
-                        .includes(query.toLowerCase()),
-                  )
-                  .map((o) => (
+                {filteredOrders.map((o) => (
                     <TableRow key={o.id}>
                       <TableCell>
                         {o.id}
@@ -822,6 +945,49 @@ export function Admin({ section = "" }: { section?: string }) {
                   {busy ? "Menyimpan…" : "Tambah voucher"}
                 </Button>
               </form>
+              <div className="panel">
+                <div className="section-head">
+                  <div>
+                    <h2>
+                      <Mail size={19} /> Pelanggan newsletter ({subscribers.length})
+                    </h2>
+                    <p className="muted small">
+                      Email pembaca yang mendaftar melalui beranda Fritzoria.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!subscribers.length}
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 10);
+                      downloadCsv(
+                        `fritzoria-newsletter-${stamp}.csv`,
+                        subscribersToCsv(subscribers),
+                      );
+                      toast.success("Daftar newsletter diekspor ke CSV.");
+                    }}
+                  >
+                    <Download size={15} /> Export CSV
+                  </Button>
+                </div>
+                {!subscribersReady ? (
+                  <p className="muted">Memuat daftar newsletter…</p>
+                ) : subscribers.length ? (
+                  <div className="low-stock-list">
+                    {subscribers.slice(0, 20).map((sub) => (
+                      <div className="low-stock-row" key={sub.email}>
+                        <strong>{sub.email}</strong>
+                        <small className="muted">
+                          {new Date(sub.created_at).toLocaleDateString("id-ID")}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">Belum ada email newsletter terdaftar.</p>
+                )}
+              </div>
             </>
           )}
           {section === "ulasan" && (

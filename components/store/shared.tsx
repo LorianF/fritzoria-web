@@ -2,7 +2,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Search,
   Heart,
@@ -363,16 +363,43 @@ export function Shell({ children }: { children: ReactNode }) {
   const showStoreNotice = path === "/" || path.startsWith("/katalog") || path.startsWith("/buku/") || path === "/keranjang";
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (isCheckout) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          target.isContentEditable);
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        setFocused(true);
+      } else if (e.key === "Escape" && focused) {
+        searchInputRef.current?.blur();
+        setFocused(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isCheckout, focused]);
   const profile = state.profiles.find((p) => p.email === state.session);
+  const recentViewed = state.seen
+    .map((slug) => books.find((b) => b.slug === slug && !b.hidden))
+    .filter((b): b is Book => Boolean(b))
+    .slice(0, 4);
   const matches =
     q.trim().length > 1
       ? books
           .filter(
             (b) =>
               !b.hidden &&
-              `${b.title} ${b.author}`.toLowerCase().includes(q.toLowerCase()),
+              `${b.title} ${b.author} ${b.isbn || ""}`
+                .toLowerCase()
+                .includes(q.toLowerCase()),
           )
-          .slice(0, 4)
+          .slice(0, 5)
       : [];
   return (
     <>
@@ -449,8 +476,9 @@ export function Shell({ children }: { children: ReactNode }) {
             >
               <Search size={19} />
               <input
+                ref={searchInputRef}
                 aria-label="Cari judul, penulis, atau ISBN"
-                placeholder="Cari judul, penulis, atau ISBN"
+                placeholder="Cari judul, penulis, atau ISBN (tekan /)"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onFocus={() => setFocused(true)}
@@ -460,9 +488,12 @@ export function Shell({ children }: { children: ReactNode }) {
                 <ArrowRight size={18} />
               </button>
             </form>
-            {focused && matches.length > 0 && (
+            {focused && (matches.length > 0 || (q.trim().length === 0 && recentViewed.length > 0)) && (
               <div className="search-results" onMouseDown={(e) => e.preventDefault()}>
-                {matches.map((b) => (
+                {q.trim().length === 0 && recentViewed.length > 0 && (
+                  <p className="search-results-label">Baru dilihat</p>
+                )}
+                {(matches.length > 0 ? matches : recentViewed).map((b) => (
                   <Link
                     key={b.slug}
                     href={`/buku/${b.slug}`}
@@ -475,12 +506,14 @@ export function Shell({ children }: { children: ReactNode }) {
                     </span>
                   </Link>
                 ))}
-                <Link
-                  href={`/katalog?q=${encodeURIComponent(q)}`}
-                  onClick={() => setFocused(false)}
-                >
-                  Lihat seluruh hasil <ArrowRight size={16} />
-                </Link>
+                {matches.length > 0 && (
+                  <Link
+                    href={`/katalog?q=${encodeURIComponent(q)}`}
+                    onClick={() => setFocused(false)}
+                  >
+                    Lihat seluruh hasil <ArrowRight size={16} />
+                  </Link>
+                )}
               </div>
             )}
           </div>}

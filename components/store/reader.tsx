@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { BookOpen, Bookmark, ArrowLeft, ArrowRight } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { BookOpen, Bookmark, ArrowLeft, ArrowRight, Clock } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useStore } from "./provider";
 import { Button, Input, Go, PageHead, Blank, Cover, Pick, Crumbs } from "./shared";
 import { cleanReaderText } from "@/lib/store/reader-text";
 import { isPaid } from "@/lib/store/logic";
+import { estimateReadingMinutes } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const FREE = "pride-and-prejudice";
@@ -128,9 +129,13 @@ export function Reader({ slug }: { slug: string }) {
   const [size, setSize] = useState(19);
   const [theme, setTheme] = useState("light");
   const [q, setQ] = useState("");
+  const [jumpValue, setJumpValue] = useState("");
 
   const page = state.progress[key] || 0;
-  const bookmarks = state.bookmarks[key] || [];
+  const bookmarks = useMemo(
+    () => state.bookmarks[key] || [],
+    [state.bookmarks, key],
+  );
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -176,11 +181,44 @@ export function Reader({ slug }: { slug: string }) {
     return () => ctrl.abort();
   }, [slug, retry, canAccessPrivate]);
 
-  const goto = (n: number) => {
-    const clamped = Math.max(0, Math.min(pages.length - 1, n));
-    saveReaderProgress(slug, clamped, bookmarks);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  const goto = useCallback(
+    (n: number) => {
+      if (!pages.length) return;
+      const clamped = Math.max(0, Math.min(pages.length - 1, n));
+      saveReaderProgress(slug, clamped, bookmarks);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [pages.length, saveReaderProgress, slug, bookmarks],
+  );
+
+  const current = pages.length ? Math.min(page, pages.length - 1) : 0;
+  const minutesLeft = useMemo(
+    () => (pages.length ? estimateReadingMinutes(pages, current) : 0),
+    [pages, current],
+  );
+
+  useEffect(() => {
+    if (!pages.length) return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "ArrowLeft" && current > 0) {
+        e.preventDefault();
+        goto(current - 1);
+      } else if (e.key === "ArrowRight" && current < pages.length - 1) {
+        e.preventDefault();
+        goto(current + 1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [pages.length, current, goto]);
 
   if (slug !== FREE && !canAccessPrivate) {
     return (
@@ -230,7 +268,6 @@ export function Reader({ slug }: { slug: string }) {
       </div>
     );
 
-  const current = Math.min(page, pages.length - 1);
   const chapters = pages
     .map((p, i) => ({ title: p.chapter, index: i }))
     .filter((p, i) => i === 0 || pages[i - 1].chapter !== p.title);
@@ -323,6 +360,35 @@ export function Reader({ slug }: { slug: string }) {
               placeholder="Minimal 3 karakter"
             />
           </label>
+          <form
+            className="reader-jump"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const target = Number(jumpValue);
+              if (Number.isInteger(target) && target >= 1 && target <= pages.length) {
+                goto(target - 1);
+                setJumpValue("");
+              }
+            }}
+          >
+            <label>
+              Lompat ke halaman (1–{pages.length})
+              <div className="button-row" style={{ marginTop: 6 }}>
+                <Input
+                  type="number"
+                  min={1}
+                  max={pages.length}
+                  value={jumpValue}
+                  onChange={(e) => setJumpValue(e.target.value)}
+                  placeholder={`Hal. ${current + 1}`}
+                  aria-label="Lompat ke halaman"
+                />
+                <Button type="submit" variant="outline" size="sm">
+                  Buka
+                </Button>
+              </div>
+            </label>
+          </form>
           {q.length >= 3 && (
             <div className="reader-results">
               <p>{matches.length} halaman cocok</p>
@@ -423,9 +489,12 @@ export function Reader({ slug }: { slug: string }) {
           />
           <p className="muted small center">
             {Math.round(((current + 1) / pages.length) * 100)}% dibaca ·{" "}
+            <Clock size={12} style={{ display: "inline", verticalAlign: "-1px" }} />{" "}
+            ±{minutesLeft} menit tersisa ·{" "}
             {state.session
-              ? "Progres & bookmark tersinkron ke akun Anda"
-              : "Progres tersimpan di perangkat ini"}
+              ? "Tersinkron ke akun Anda"
+              : "Tersimpan di perangkat ini"}{" "}
+            · Gunakan tombol ← / → di keyboard
           </p>
         </article>
       </div>

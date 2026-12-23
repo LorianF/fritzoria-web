@@ -134,6 +134,20 @@ export async function setBookHidden(slug: string, hidden: boolean) {
   return fromDatabaseBook(data as DatabaseBook);
 }
 
+export async function updateBookStock(slug: string, stock: number) {
+  if (!Number.isInteger(stock) || stock < 0 || stock > 2147483647) {
+    throw Error("Stok harus berupa bilangan bulat 0 atau lebih.");
+  }
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("books")
+    .update({ stock })
+    .eq("slug", slug)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return fromDatabaseBook(data as DatabaseBook);
+}
+
 export async function deleteBook(slug: string) {
   const { data, error } = await getSupabaseBrowserClient()
     .from("books")

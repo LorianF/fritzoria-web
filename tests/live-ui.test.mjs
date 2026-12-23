@@ -146,12 +146,41 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
   const consoleErrors = [];
   p.on('pageerror', (err) => consoleErrors.push(err.message));
 
+  // Verify Homepage trust strip, active voucher ribbon, and '/' search shortcut
+  await p.goto(`${base}/`);
+  await p.locator('.trust-strip').waitFor();
+  await p.locator('.home-voucher-strip').waitFor();
+  assert.match((await p.locator('.home-voucher-strip').textContent()) || '', /BACA10/);
+  await p.keyboard.press('/');
+  const searchFocused = await p.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
+  assert.match(searchFocused, /Cari judul/i);
+
+  // Verify Catalog active filter chips remove cleanly
+  await p.goto(`${base}/katalog?format=fisik`);
+  await p.locator('.active-filters .filter-chip').first().waitFor();
+  await p.locator('.active-filters .filter-chip').first().click();
+  await p.waitForFunction(() => !window.location.search.includes('format=fisik'));
+
+  // Verify Cart free-shipping progress bar
+  await p.goto(`${base}/keranjang`);
+  await p.locator('.free-ship-banner').waitFor();
+  assert.ok(await p.getByRole('progressbar', { name: 'Progres gratis ongkir' }).isVisible());
+
   // Verify Promo page displays server-side vouchers cleanly
   await p.goto(`${base}/promo`);
   await p.getByText('BACA10').waitFor();
   assert.ok((await p.getByRole('button', { name: 'Salin voucher' }).count()) >= 1);
 
-  // Verify Checkout shows Live Xendit option and responsive layout across viewports
+  // Verify Reader remaining reading time, page jump, and ArrowRight navigation
+  await p.goto(`${base}/baca/pride-and-prejudice`);
+  await p.getByText(/menit tersisa/).waitFor();
+  await p.getByLabel('Lompat ke halaman').fill('2');
+  await p.getByRole('button', { name: 'Buka', exact: true }).click();
+  await p.locator('.reader-pager').getByText(/^2 \/ \d+$/).waitFor();
+  await p.keyboard.press('ArrowRight');
+  await p.locator('.reader-pager').getByText(/^3 \/ \d+$/).waitFor();
+
+  // Verify Checkout shows Live Xendit option, clickable voucher chips, and responsive layout across viewports
   await p.goto(`${base}/checkout`);
   await p.getByRole('button', { name: /Pembayaran Online Xendit/ }).click();
   await p.getByRole('heading', { name: 'Checkout — Pembayaran Online' }).waitFor();
@@ -162,9 +191,8 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
     assert.equal(overflow, false, `Horizontal overflow at width ${width}`);
   }
 
-  // Apply voucher BACA10 and create live QRIS order
-  await p.locator('#live-voucher-input').fill('BACA10');
-  await p.getByRole('button', { name: 'Pakai', exact: true }).click();
+  // Apply voucher BACA10 via clickable chip and create live QRIS order
+  await p.locator('.voucher-chips .voucher-chip', { hasText: 'BACA10' }).click();
   await p.getByText(/Voucher BACA10 aktif/).waitFor();
   await p.locator('.checkout-agreement input[type="checkbox"]').check();
   await p.getByRole('button', { name: /^Bayar Rp/ }).click();

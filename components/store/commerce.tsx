@@ -12,7 +12,12 @@ import {
   BookOpen,
   Truck,
   RefreshCw,
+  Copy,
+  RotateCcw,
+  Check,
 } from "lucide-react";
+import { toast } from "sonner";
+import { Progress } from "@/components/ui/progress";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +40,51 @@ import {
 import { Confirm } from "./account";
 import { CodOrder } from "./cod-order";
 import { money, unit, totals, cartError } from "@/lib/store/logic";
+import { freeShippingProgress } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
+async function copyText(value: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success(`${label} disalin.`);
+  } catch {
+    toast.info(`${label}: ${value}`);
+  }
+}
+
+export function OrderStepper({ status }: { status: string }) {
+  const steps = ["Dipesan", "Diproses", "Dikirim", "Selesai"];
+  const terminalNegative = ["Dibatalkan", "Pembayaran gagal", "Dikembalikan"].includes(status);
+  if (terminalNegative) return null;
+  const activeIndex =
+    status === "Selesai" || status === "Retur diajukan"
+      ? 3
+      : status === "Dikirim"
+        ? 2
+        : status === "Diproses"
+          ? 1
+          : 0;
+  return (
+    <ol className="order-stepper" aria-label="Progres pesanan">
+      {steps.map((step, i) => {
+        const done = i < activeIndex || (i === 3 && activeIndex === 3);
+        const current = i === activeIndex && !done;
+        return (
+          <li
+            key={step}
+            className={done ? "done" : current ? "current" : ""}
+            aria-current={current ? "step" : undefined}
+          >
+            <span aria-hidden="true">
+              {done ? <Check size={13} strokeWidth={2.6} /> : i + 1}
+            </span>
+            <strong>{step}</strong>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 function Sum({
   subtotal,
@@ -84,6 +133,7 @@ export function Cart() {
     );
   const t = totals(state.cart, books, undefined, "Reguler");
   const error = cartError(state.cart, books);
+  const shipGoal = freeShippingProgress(t.subtotal - t.discount);
   if (!state.cart.length)
     return (
       <div className="wrap">
@@ -196,6 +246,22 @@ export function Cart() {
         </div>
         <aside className="panel order-summary">
           <h2>Ringkasan belanja</h2>
+          {t.physical && (
+            <div className={`free-ship-banner${shipGoal.qualified ? " qualified" : ""}`}>
+              <p>
+                <Truck size={15} />{" "}
+                {shipGoal.qualified ? (
+                  <strong>Selamat! Pesananmu berhak GRATIS ONGKIR.</strong>
+                ) : (
+                  <>
+                    Tambah <strong>{money(shipGoal.remaining)}</strong> lagi untuk{" "}
+                    <strong>gratis ongkir</strong>.
+                  </>
+                )}
+              </p>
+              <Progress value={shipGoal.percent} aria-label="Progres gratis ongkir" />
+            </div>
+          )}
           <Sum {...t} />
           <p className="muted small">
             Estimasi ongkir reguler. Kode voucher dapat dimasukkan saat
@@ -346,8 +412,16 @@ export function OrderDetail({
   payment?: boolean;
   invoice?: boolean;
 }) {
-  const { state, transition, ordersReady, ordersError, refreshOrders, refreshBooks } =
-    useStore();
+  const {
+    state,
+    books,
+    add,
+    transition,
+    ordersReady,
+    ordersError,
+    refreshOrders,
+    refreshBooks,
+  } = useStore();
   const [returnOpen, setReturnOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -493,11 +567,35 @@ export function OrderDetail({
             <Printer size={16} /> Cetak invoice
           </Button>
         ) : (
-          <Go href={`/invoice/${o.id}`} outline>
-            <Printer size={16} /> Invoice
-          </Go>
+          <div className="button-row">
+            <Button
+              variant="outline"
+              onClick={() => void copyText(o.id, "Nomor pesanan")}
+            >
+              <Copy size={15} /> Salin nomor
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                let count = 0;
+                for (const l of o.lines) {
+                  const b = books.find((item) => item.slug === l.slug && !item.hidden);
+                  if (b && l.format === "fisik" && !b.preorder && b.stock > 0) {
+                    if (add(l.slug, "fisik", Math.min(l.qty, b.stock))) count++;
+                  }
+                }
+                if (!count) toast.info("Buku dalam pesanan ini sedang habis atau tidak tersedia.");
+              }}
+            >
+              <RotateCcw size={15} /> Pesan lagi
+            </Button>
+            <Go href={`/invoice/${o.id}`} outline>
+              <Printer size={16} /> Invoice
+            </Go>
+          </div>
         )}
       </PageHead>
+      {!invoice && <OrderStepper status={o.status} />}
 
       <div className="checkout-layout">
         <div>
@@ -608,13 +706,22 @@ export function OrderDetail({
               </p>
               <p className="muted">Layanan: {o.courier}</p>
               {o.trackingNumber && (
-                <p className="notice">
-                  <Truck size={15} style={{ display: "inline", marginRight: 6 }} />
-                  <strong>
-                    {o.trackingCourier ? `${o.trackingCourier} · ` : ""}
-                    Resi: {o.trackingNumber}
-                  </strong>
-                </p>
+                <div className="notice tracking-notice">
+                  <span>
+                    <Truck size={15} style={{ display: "inline", marginRight: 6 }} />
+                    <strong>
+                      {o.trackingCourier ? `${o.trackingCourier} · ` : ""}
+                      Resi: {o.trackingNumber}
+                    </strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="copy-chip"
+                    onClick={() => void copyText(o.trackingNumber!, "Nomor resi")}
+                  >
+                    <Copy size={13} /> Salin resi
+                  </button>
+                </div>
               )}
             </section>
           )}
