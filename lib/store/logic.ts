@@ -3,11 +3,24 @@ export const money = (n:number) => new Intl.NumberFormat('id-ID',{style:'currenc
 export const slugify = (s:string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 export const unit = (b:Book,f:string) => f==='ebook' ? (b.ebookPrice ?? b.price) : b.price;
 export const available = (b:Book,f:string) => f==='ebook' ? b.ebookPrice!==undefined : b.stock>0;
+export const isEbookPurchasable = (b:Book) => b.ebookPrice!==undefined && !!b.readable;
+export function isVoucherExpired(v:Voucher|undefined){
+ return Boolean(v?.expiresAt && Date.parse(v.expiresAt)<=Date.now());
+}
+export function isVoucherAvailable(v:Voucher|undefined){
+ if(!v||!v.active)return false;
+ if(isVoucherExpired(v))return false;
+ if(v.quota!=null&&(v.usedCount||0)>=v.quota)return false;
+ return true;
+}
+export function voucherUsable(v:Voucher|undefined,subtotal:number){
+ return isVoucherAvailable(v) && subtotal>=v!.min;
+}
 export function totals(lines:Line[],books:Book[],v:Voucher|undefined,courier:string) {
  const valid=lines.map(l=>({...l,book:books.find(b=>b.slug===l.slug&&!b.hidden)}));
  const subtotal=valid.reduce((s,l)=>s+(l.book?unit(l.book,l.format)*l.qty:0),0);
  const physical=lines.some(l=>l.format==='fisik');
- const discount=v?.active&&subtotal>=v.min?Math.min(v.max,Math.floor(subtotal*v.percent/100)):0;
+ const discount=voucherUsable(v,subtotal)?Math.min(v!.max,Math.floor(subtotal*v!.percent/100)):0;
  const shipping=physical?(subtotal-discount>=250000?0:courier==='Ekspres'?30000:18000):0;
  return {subtotal,discount,shipping,total:subtotal-discount+shipping,physical};
 }

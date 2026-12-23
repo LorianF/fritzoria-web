@@ -1,37 +1,30 @@
 # Fritzoria
 
-Frontend toko buku navy dan putih, dibuat dengan React, TypeScript, Vinext, serta komponen Shadcn/Radix.
+Toko buku fisik dan digital bertema navy & putih, dibangun dengan Next.js 16, React 19, TypeScript, Tailwind CSS / Shadcn, Supabase, dan Xendit.
 
 ## Menjalankan dan memeriksa
 
-Gunakan alur Sites yang sudah dikonfigurasi dalam `.openai/hosting.json`. `npm run check:frontend` memeriksa tipe frontend. `npm run test:store` menjalankan pengujian perhitungan harga, stok, metadata katalog, dan reader. `npm run build` menghasilkan Worker melalui skrip build terverifikasi.
+- `npm run dev` — jalankan server development di `http://127.0.0.1:5173`.
+- `npm run check:frontend` — pemeriksaan tipe TypeScript frontend.
+- `npm run lint` — pemeriksaan ESLint.
+- `npm run build` — build produksi Next.js (`.next`).
+- `npm test` — build + seluruh automated tests (logika toko, DB PGlite, API Xendit Sandbox & Live, UI Playwright).
 
-## Halaman
+## Fitur Utama (Terhubung Penuh ke Supabase)
 
-Beranda, katalog dengan filter dan pagination, detail `/buku/:slug`, penulis, wishlist, keranjang, checkout, pembayaran, pesanan, invoice, akun/alamat/pengaturan, rak digital, reader, promo, layanan pembaca, dan studio admin. Setiap kartu buku membuka URL detail tersendiri.
+- **Katalog & Pencarian:** Beranda dinamis (`store_settings`), katalog dengan filter/sorting/pagination, detail `/buku/:slug` dengan metadata SEO & HTTP 404 asli, halaman penulis, wishlist, dan sumber katalog `/sumber`.
+- **Akun & Keamanan:** Supabase Auth (daftar, masuk, keluar, pemulihan sandi, proteksi Cloudflare Turnstile), profil, alamat atomik (`replace_my_addresses`), serta RLS ketat pada seluruh tabel.
+- **Checkout, Voucher & Operasional Pesanan:**
+  - Checkout **COD** dan **Pembayaran Online Xendit Live** (QRIS, 6 e-wallet, 7 VA, biaya admin Rp0 bagi pembeli, di belakang flag `XENDIT_LIVE_ENABLED`) serta jalur **Xendit Mode Tes** terpisah (`/pesanan-simulasi`).
+  - **Voucher server-side** (`public.vouchers`) dengan validasi minimum belanja, maksimum potongan, kuota, dan masa berlaku secara atomik di PostgreSQL.
+  - **Operasional pesanan & resi:** Admin dapat memproses pesanan, mengisi ekspedisi & nomor resi, menyetujui/menolak retur dengan pemulihan stok & kuota voucher atomik, dan pelanggan dapat mencetak invoice asli di `/invoice/:id`.
+- **Ulasan Terverifikasi & Newsletter:** Hanya pembeli dengan transaksi terkonfirmasi yang dapat menulis ulasan (dijaga RLS), dapat dimoderasi admin, serta pendaftaran newsletter tersimpan aman di `newsletter_subscribers`.
+- **Rak Digital & Reader:** Bacaan klasik gratis *Pride and Prejudice* (61 bab, Project Gutenberg) dengan progres & bookmark tersinkron lintas perangkat (`reader_states`), plus dukungan unggah naskah e-book privat `.txt` (bucket privat `ebook-manuscripts`, diakses via `/api/reader/[slug]` khusus pemilik/admin).
+- **Layanan Pelanggan (CS):** Chat real-time tersimpan di Supabase (`support_threads` & `support_messages`) dengan rate limit server.
 
-## Data
+## Panduan Konfigurasi
 
-`lib/store/catalog.json` memuat 60 judul buku nyata dengan tautan sumber dan sampul lokal. Metadata yang tidak terverifikasi dibiarkan kosong atau ditandai. Harga, stok, rating dari pengujian, pelanggan, serta transaksi merupakan data demonstrasi. Sumber katalog juga tersedia di `/sumber`. E-book komersial hanya memiliki akses simulasi; tidak ada naskah berhak cipta disertakan. Reader menyediakan Pride and Prejudice lengkap dari Project Gutenberg (61 bab, 321 bagian baca), dengan lisensi asli pada berkas teks. Admin dapat menambahkan naskah .txt milik sendiri atau domain publik.
-
-## Supabase
-
-Supabase Auth sudah terhubung untuk daftar, masuk, keluar, session lintas perangkat, dan email pemulihan sandi. Katalog membaca 60 buku dari Supabase dengan fallback JSON. Profil, alamat, dan wishlist pengguna tersinkron ke database, sedangkan `/admin` memeriksa role dari tabel `profiles`. Schema PostgreSQL dan RLS tersedia di `supabase/migrations/202609090001_fritzoria_core.sql`. Ikuti `SUPABASE-SETUP.md` untuk konfigurasi akun admin.
-
-## Batas frontend
-
-CRUD buku, pengarsipan, penghapusan, dan perubahan kategori admin kini terhubung ke Supabase. Jalankan `supabase/migrations/202609090002_admin_books.sql` untuk izin tulis dan bucket sampul. Upload sampul mendukung JPG/PNG/WebP maksimal 2 MB. Katalog remote menjadi sumber utama dan tidak ditimpa perubahan demo lokal.
-
-Keranjang, pesanan, voucher, ulasan, progres baca, dan operasi admin selain katalog masih bersifat lokal. Checkout simulasi belum mengurangi stok Supabase. Upload naskah e-book privat belum tersedia pada editor baru. Belum ada payment gateway atau pengiriman nyata. Gunakan data contoh sampai seluruh alur bisnis dipindahkan ke tabel Supabase.
-
-## Perilaku transaksi
-
-Harga dan alamat disalin ke snapshot pesanan. Stok fisik dicadangkan saat pesanan dibuat, dipulihkan pada pembatalan atau retur yang disetujui. Voucher menerapkan minimum pembelian serta maksimum potongan. Ongkir dihitung setelah diskon: reguler Rp18.000, ekspres Rp30.000, gratis mulai Rp250.000. E-book tidak dikenai ongkir. Pembayaran gagal dapat dicoba ulang. Retur berlaku untuk seluruh nilai pesanan, termasuk pencabutan akses e-book dari pesanan tersebut.
-
-## Pemeriksaan versi ini
-
-- Pemeriksaan TypeScript frontend lulus.
-- Delapan pengujian logika lulus: ongkir, voucher, stok, format digital, metadata/sampul/ISBN, rating, dan kelengkapan reader.
-- Browser: halaman buku terpisah, wishlist/keranjang, alamat demo, diskon, ongkir reguler/ekspres, pembayaran gagal/ulang/berhasil, invoice, pengiriman admin, konfirmasi diterima, ulasan, pembelian e-book, rak digital, progres/bookmark setelah refresh, pencarian reader, dan menu mobile diperiksa.
-- Alur persetujuan retur belum selesai diuji melalui browser karena pemeriksaan otomatis menolak tindakan setelah batas penggunaan tercapai.
-- Preview HTTP memiliki keterbatasan Web Crypto pada navigasi RSC Vinext dan menggunakan fallback navigasi dokumen; produksi menggunakan HTTPS. Tidak ada perubahan pada dependensi Vinext untuk menghindari masalah preview ini.
+- Database & Auth: [SUPABASE-SETUP.md](./SUPABASE-SETUP.md)
+- Deploy Vercel: [VERCEL-SETUP.md](./VERCEL-SETUP.md)
+- Xendit Mode Tes (Sandbox): [XENDIT-TEST-SETUP.md](./XENDIT-TEST-SETUP.md)
+- Xendit Mode Live (Produksi): [XENDIT-LIVE-SETUP.md](./XENDIT-LIVE-SETUP.md)

@@ -57,6 +57,13 @@ import {
   deleteBook,
   bookError,
 } from "@/lib/supabase/admin-books";
+import {
+  createRemoteVoucher,
+  deleteRemoteVoucher,
+  moderateRemoteReview,
+  saveStoreBanner,
+  toggleRemoteVoucher,
+} from "@/lib/supabase/store-features";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
 const sections = [
@@ -102,11 +109,11 @@ export function Admin({ section = "" }: { section?: string }) {
     booksError,
     refreshBooks,
     acceptBooks,
-    update,
     transition,
     ordersReady,
     ordersError,
     refreshOrders,
+    refreshStoreMeta,
   } = useStore();
   const [query, setQuery] = useState("");
   const [customers, setCustomers] = useState<Profile[]>([]);
@@ -126,6 +133,8 @@ export function Admin({ section = "" }: { section?: string }) {
   }, [isAdmin]);
   const [editing, setEditing] = useState<Book | null | undefined>(undefined);
   const [order, setOrder] = useState<string | null>(null);
+  const [trackingCourier, setTrackingCourier] = useState("");
+  const [trackingNumber, setTrackingNumber] = useState("");
   const [filter, setFilter] = useState("all");
   const [busy, setBusy] = useState(false);
   const [category, setCategory] = useState("all");
@@ -240,7 +249,6 @@ export function Admin({ section = "" }: { section?: string }) {
           />
           {["", "pesanan", "pelanggan"].includes(section) && (!ordersReady || ordersError) && <p className="notice" role="status">{ordersError || "Memuat pesanan…"} {ordersError && <Button onClick={() => void refreshOrders()}>Coba lagi</Button>}</p>}
           {["", "pelanggan"].includes(section) && (!customersReady || customersError) && <p className="notice" role="status">{customersError || "Memuat pelanggan…"}</p>}
-          {["promo", "ulasan"].includes(section) && <p className="notice">Fitur lokal: data pada bagian ini hanya tersimpan di browser ini dan belum tersinkron lintas perangkat. Voucher tidak berlaku pada checkout COD.</p>}
           {section === "" && (
             <>
               <div className="stat-grid four">
@@ -248,7 +256,7 @@ export function Admin({ section = "" }: { section?: string }) {
                   <strong>
                     {money(paid.reduce((n, o) => n + o.total, 0))}
                   </strong>
-                  <span>COD terkonfirmasi, di luar retur diterima</span>
+                  <span>Pendapatan terkonfirmasi (Xendit & COD), di luar retur</span>
                 </div>
                 <div>
                   <strong>{ordersReady && !ordersError ? state.orders.length : "—"}</strong>
@@ -297,6 +305,13 @@ export function Admin({ section = "" }: { section?: string }) {
                   <p>
                     {state.orders.filter((o) => o.status === "Diproses").length}{" "}
                     pesanan menunggu pengiriman
+                  </p>
+                  <p>
+                    {
+                      state.orders.filter((o) => o.status === "Menunggu verifikasi")
+                        .length
+                    }{" "}
+                    pesanan perlu verifikasi pembayaran
                   </p>
                   <p>
                     {
@@ -536,6 +551,7 @@ export function Admin({ section = "" }: { section?: string }) {
                   options={[
                     "all",
                     "Menunggu pembayaran",
+                    "Menunggu verifikasi",
                     "Pembayaran gagal",
                     "Diproses",
                     "Dikirim",
@@ -566,7 +582,10 @@ export function Admin({ section = "" }: { section?: string }) {
                   )
                   .map((o) => (
                     <TableRow key={o.id}>
-                      <TableCell>{o.id}</TableCell>
+                      <TableCell>
+                        {o.id}
+                        <small className="block muted">{o.method}</small>
+                      </TableCell>
                       <TableCell>
                         {o.name}
                         <small className="block muted">{o.email}</small>
@@ -582,7 +601,11 @@ export function Admin({ section = "" }: { section?: string }) {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => setOrder(o.id)}
+                          onClick={() => {
+                            setOrder(o.id);
+                            setTrackingCourier(o.trackingCourier || "");
+                            setTrackingNumber(o.trackingNumber || "");
+                          }}
                         >
                           Kelola
                         </Button>
@@ -624,44 +647,85 @@ export function Admin({ section = "" }: { section?: string }) {
                   const banner = String(
                     new FormData(e.currentTarget).get("banner") || "",
                   ).trim();
-                  if (banner) update((s) => ({ ...s, banner }));
-                  toast.success("Banner beranda diperbarui.");
+                  if (!banner) return;
+                  void mutate(async () => {
+                    await saveStoreBanner(banner);
+                    await refreshStoreMeta();
+                    toast.success("Banner beranda disimpan ke server.");
+                  });
                 }}
               >
                 <h2>Pesan utama beranda</h2>
                 <label>
                   Judul banner
                   <Input
+                    key={state.banner}
                     name="banner"
                     required
                     maxLength={85}
                     defaultValue={state.banner}
+                    disabled={busy}
                   />
                 </label>
-                <Button type="submit">Simpan banner</Button>
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Menyimpan…" : "Simpan banner"}
+                </Button>
               </form>
               <div className="panel">
-                <h2>Voucher aktif</h2>
+                <h2>Voucher toko (server-side)</h2>
+                <p className="muted">
+                  Voucher aktif dapat digunakan pembeli saat checkout COD maupun
+                  Xendit Live dan divalidasi langsung di database.
+                </p>
                 {state.vouchers.map((v) => (
                   <div key={v.code} className="voucher-admin">
                     <div>
                       <strong>{v.code}</strong>
                       <p>{v.description}</p>
+                      <small className="muted">
+                        Dipakai: {v.usedCount || 0}
+                        {v.quota != null ? ` / ${v.quota}` : " (tanpa batas kuota)"}
+                        {v.expiresAt
+                          ? ` · Berlaku s/d ${new Date(v.expiresAt).toLocaleDateString("id-ID")}`
+                          : ""}
+                      </small>
                     </div>
-                    <Switch
-                      checked={v.active}
-                      aria-label={`Aktifkan ${v.code}`}
-                      onCheckedChange={(value) =>
-                        update((s) => ({
-                          ...s,
-                          vouchers: s.vouchers.map((x) =>
-                            x.code === v.code ? { ...x, active: value } : x,
-                          ),
-                        }))
-                      }
-                    />
+                    <div className="button-row">
+                      <Switch
+                        checked={v.active}
+                        disabled={busy}
+                        aria-label={`Aktifkan ${v.code}`}
+                        onCheckedChange={(value) =>
+                          void mutate(async () => {
+                            await toggleRemoteVoucher(v.code, value);
+                            await refreshStoreMeta();
+                            toast.success(
+                              `Voucher ${v.code} ${value ? "diaktifkan" : "dinonaktifkan"}.`,
+                            );
+                          })
+                        }
+                      />
+                      <Confirm
+                        title={`Hapus voucher ${v.code}?`}
+                        text="Voucher yang dihapus tidak dapat dipakai lagi pada transaksi baru."
+                        action={() =>
+                          void mutate(async () => {
+                            await deleteRemoteVoucher(v.code);
+                            await refreshStoreMeta();
+                            toast.success(`Voucher ${v.code} dihapus.`);
+                          })
+                        }
+                      >
+                        <Button size="sm" variant="ghost" disabled={busy}>
+                          Hapus
+                        </Button>
+                      </Confirm>
+                    </div>
                   </div>
                 ))}
+                {!state.vouchers.length && (
+                  <p className="muted">Belum ada voucher terdaftar.</p>
+                )}
               </div>
               <form
                 className="panel form-grid"
@@ -669,36 +733,45 @@ export function Admin({ section = "" }: { section?: string }) {
                   e.preventDefault();
                   const form = e.currentTarget;
                   const fd = new FormData(form);
-                  const code = String(fd.get("code")).trim().toUpperCase();
+                  const code = String(fd.get("code") || "").trim().toUpperCase();
                   const percent = Number(fd.get("percent"));
                   const min = Number(fd.get("min"));
                   const max = Number(fd.get("max"));
+                  const quotaRaw = String(fd.get("quota") || "").trim();
+                  const quota = quotaRaw ? Number(quotaRaw) : null;
+                  const expiresRaw = String(fd.get("expiresAt") || "").trim();
+                  const expiresAt = expiresRaw
+                    ? new Date(`${expiresRaw}T23:59:59+07:00`).toISOString()
+                    : null;
                   if (state.vouchers.some((v) => v.code === code)) {
                     toast.error("Kode sudah digunakan.");
                     return;
                   }
-                  update((s) => ({
-                    ...s,
-                    vouchers: [
-                      ...s.vouchers,
-                      {
-                        code,
-                        percent,
-                        min,
-                        max,
-                        active: true,
-                        description: `Hemat ${percent}%, maksimal ${money(max)}. Minimum ${money(min)}.`,
-                      },
-                    ],
-                  }));
-                  form.reset();
-                  toast.success("Voucher ditambahkan.");
+                  void mutate(async () => {
+                    await createRemoteVoucher({
+                      code,
+                      percent,
+                      min,
+                      max,
+                      quota,
+                      expiresAt,
+                      description: `Hemat ${percent}%, maksimal ${money(max)}. Minimum ${money(min)}.`,
+                    });
+                    await refreshStoreMeta();
+                    form.reset();
+                    toast.success("Voucher tersimpan di database.");
+                  });
                 }}
               >
                 <h2 className="span-two">Tambah voucher</h2>
                 <label>
                   Kode
-                  <Input name="code" required pattern="[A-Za-z0-9]{3,20}" />
+                  <Input
+                    name="code"
+                    required
+                    pattern="[A-Za-z0-9]{3,20}"
+                    disabled={busy}
+                  />
                 </label>
                 <label>
                   Diskon (%)
@@ -708,45 +781,77 @@ export function Admin({ section = "" }: { section?: string }) {
                     min={1}
                     max={100}
                     required
+                    disabled={busy}
                   />
                 </label>
                 <label>
                   Minimum belanja
-                  <Input name="min" type="number" min={0} required />
+                  <Input
+                    name="min"
+                    type="number"
+                    min={0}
+                    required
+                    disabled={busy}
+                  />
                 </label>
                 <label>
                   Maksimum potongan
-                  <Input name="max" type="number" min={1} required />
+                  <Input
+                    name="max"
+                    type="number"
+                    min={1}
+                    required
+                    disabled={busy}
+                  />
                 </label>
-                <Button type="submit" className="span-two">
-                  Tambah voucher
+                <label>
+                  Kuota pemakaian (opsional)
+                  <Input
+                    name="quota"
+                    type="number"
+                    min={1}
+                    placeholder="Kosongkan untuk tanpa batas"
+                    disabled={busy}
+                  />
+                </label>
+                <label>
+                  Berlaku sampai (opsional)
+                  <Input name="expiresAt" type="date" disabled={busy} />
+                </label>
+                <Button type="submit" className="span-two" disabled={busy}>
+                  {busy ? "Menyimpan…" : "Tambah voucher"}
                 </Button>
               </form>
             </>
           )}
           {section === "ulasan" && (
             <div className="panel">
-              <h2>Ulasan dari pembelian lokal</h2>
+              <h2>Ulasan pembeli terverifikasi</h2>
               {state.reviews.map((r) => (
                 <div className="review-admin" key={r.id}>
                   <div>
                     <strong>
-                      {books.find((b) => b.slug === r.slug)?.title}
+                      {books.find((b) => b.slug === r.slug)?.title || r.slug}
                     </strong>
                     <p>
-                      {r.name} · {"★".repeat(r.rating)}
+                      {r.name} · {"★".repeat(r.rating)} ·{" "}
+                      {new Date(r.date).toLocaleDateString("id-ID")}
                     </p>
                     <p>{r.text}</p>
                   </div>
                   <Button
                     variant="outline"
+                    disabled={busy}
                     onClick={() =>
-                      update((s) => ({
-                        ...s,
-                        reviews: s.reviews.map((x) =>
-                          x.id === r.id ? { ...x, hidden: !r.hidden } : x,
-                        ),
-                      }))
+                      void mutate(async () => {
+                        await moderateRemoteReview(r.id, !r.hidden);
+                        await refreshStoreMeta();
+                        toast.success(
+                          r.hidden
+                            ? "Ulasan ditampilkan kembali."
+                            : "Ulasan disembunyikan.",
+                        );
+                      })
                     }
                   >
                     {r.hidden ? "Tampilkan" : "Sembunyikan"}
@@ -754,7 +859,7 @@ export function Admin({ section = "" }: { section?: string }) {
                 </div>
               ))}
               {!state.reviews.length && (
-                <p className="muted">Belum ada ulasan.</p>
+                <p className="muted">Belum ada ulasan pembeli.</p>
               )}
             </div>
           )}
@@ -771,7 +876,8 @@ export function Admin({ section = "" }: { section?: string }) {
           <DialogHeader>
             <DialogTitle>{currentOrder?.id}</DialogTitle>
             <DialogDescription>
-              Kelola pesanan COD. Perubahan tersimpan di server.
+              Kelola pesanan ({currentOrder?.method || "COD"}). Perubahan
+              tersimpan langsung di database.
             </DialogDescription>
           </DialogHeader>
           {currentOrder && (
@@ -780,8 +886,14 @@ export function Admin({ section = "" }: { section?: string }) {
                 <strong>{currentOrder.name}</strong> · {currentOrder.email}
               </p>
               <p>
-                Status: <strong>{currentOrder.status}</strong>
+                Status: <strong>{currentOrder.status}</strong> · Metode:{" "}
+                <strong>{currentOrder.method}</strong>
               </p>
+              {currentOrder.paidAt && (
+                <p className="muted small">
+                  Dibayar: {new Date(currentOrder.paidAt).toLocaleString("id-ID")}
+                </p>
+              )}
               {currentOrder.lines.map((l) => (
                 <p key={`${l.slug}-${l.format}`}>
                   {l.qty} × {l.title} · {l.format} · {money(l.price * l.qty)}
@@ -789,31 +901,88 @@ export function Admin({ section = "" }: { section?: string }) {
               ))}
               <p>
                 Total: <strong>{money(currentOrder.total)}</strong>
+                {currentOrder.voucher
+                  ? ` (Voucher ${currentOrder.voucher}: −${money(currentOrder.discount)})`
+                  : ""}
               </p>
               {currentOrder.address && (
                 <p className="muted">
                   {currentOrder.address.street}, {currentOrder.address.city}
                 </p>
               )}
+              {currentOrder.trackingNumber && (
+                <p className="notice">
+                  Resi tersimpan:{" "}
+                  <strong>
+                    {currentOrder.trackingCourier
+                      ? `${currentOrder.trackingCourier} · `
+                      : ""}
+                    {currentOrder.trackingNumber}
+                  </strong>
+                </p>
+              )}
               {currentOrder.returnReason && (
                 <p className="notice">Retur: {currentOrder.returnReason}</p>
               )}
+              {currentOrder.status === "Diproses" && (
+                <div className="form-grid" style={{ marginBlock: 12 }}>
+                  <label>
+                    Ekspedisi (opsional)
+                    <Input
+                      value={trackingCourier}
+                      onChange={(e) => setTrackingCourier(e.target.value)}
+                      placeholder="Contoh: JNE Reguler"
+                      maxLength={80}
+                    />
+                  </label>
+                  <label>
+                    Nomor resi (opsional)
+                    <Input
+                      value={trackingNumber}
+                      onChange={(e) => setTrackingNumber(e.target.value)}
+                      placeholder="Contoh: JNE1234567890"
+                      maxLength={80}
+                    />
+                  </label>
+                </div>
+              )}
               <div className="button-row">
-                {currentOrder.method === "COD" && currentOrder.status === "Menunggu pembayaran" && (
-                  <Button onClick={() => void transition(currentOrder.id, "Diproses")}>Proses pesanan COD</Button>
+                {currentOrder.method === "COD" &&
+                  currentOrder.status === "Menunggu pembayaran" && (
+                    <Button
+                      onClick={() =>
+                        void transition(currentOrder.id, "Diproses")
+                      }
+                    >
+                      Proses pesanan COD
+                    </Button>
+                  )}
+                {currentOrder.status === "Menunggu verifikasi" && (
+                  <Button
+                    onClick={() => void transition(currentOrder.id, "Diproses")}
+                  >
+                    Verifikasi & proses pesanan
+                  </Button>
                 )}
                 {currentOrder.status === "Diproses" && (
                   <Button
-                    onClick={() => transition(currentOrder.id, "Dikirim")}
+                    onClick={() =>
+                      void transition(currentOrder.id, "Dikirim", "", {
+                        trackingCourier,
+                        trackingNumber,
+                      })
+                    }
                   >
                     Tandai dikirim
                   </Button>
                 )}
                 {currentOrder.status === "Dikirim" && (
                   <Button
-                    onClick={() => transition(currentOrder.id, "Selesai")}
+                    onClick={() => void transition(currentOrder.id, "Selesai")}
                   >
-                    Konfirmasi diterima & COD dibayar
+                    {currentOrder.method === "COD"
+                      ? "Konfirmasi diterima & COD dibayar"
+                      : "Konfirmasi pesanan selesai"}
                   </Button>
                 )}
                 {currentOrder.status === "Retur diajukan" && (
@@ -821,25 +990,34 @@ export function Admin({ section = "" }: { section?: string }) {
                     <Confirm
                       title="Barang retur sudah diterima?"
                       text="Stok akan dikembalikan. Pengembalian dana harus ditangani toko secara terpisah; tindakan ini tidak mentransfer uang."
-                      action={() => transition(currentOrder.id, "Dikembalikan")}
+                      action={() =>
+                        void transition(currentOrder.id, "Dikembalikan")
+                      }
                     >
                       <Button>Setujui retur</Button>
                     </Confirm>
                     <Button
                       variant="outline"
-                      onClick={() => transition(currentOrder.id, "Selesai")}
+                      onClick={() =>
+                        void transition(currentOrder.id, "Selesai")
+                      }
                     >
                       Tolak retur
                     </Button>
                   </>
                 )}
-                {["Menunggu pembayaran", "Pembayaran gagal", "Diproses"].includes(
-                  currentOrder.status,
-                ) && (
+                {[
+                  "Menunggu pembayaran",
+                  "Menunggu verifikasi",
+                  "Pembayaran gagal",
+                  "Diproses",
+                ].includes(currentOrder.status) && (
                   <Confirm
                     title="Batalkan pesanan ini?"
-                    text="Stok fisik dikembalikan."
-                    action={() => transition(currentOrder.id, "Dibatalkan")}
+                    text="Stok fisik dan kuota voucher akan dikembalikan."
+                    action={() =>
+                      void transition(currentOrder.id, "Dibatalkan")
+                    }
                   >
                     <Button variant="outline">Batalkan pesanan</Button>
                   </Confirm>
@@ -863,6 +1041,8 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [isEbook, setIsEbook] = useState(book?.ebookPrice !== undefined);
+  const [manuscriptFile, setManuscriptFile] = useState<File>();
+  const [clearManuscript, setClearManuscript] = useState(false);
   const [preorder, setPreorder] = useState(!!book?.preorder);
   return (
     <Dialog open onOpenChange={(v) => !v && !saving && close()}>
@@ -968,7 +1148,15 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
             setSaving(true);
             setError("");
             try {
-              acceptBooks([await saveBook(next, !!book, coverFile)]);
+              acceptBooks([
+                await saveBook(
+                  next,
+                  !!book,
+                  coverFile,
+                  manuscriptFile,
+                  clearManuscript,
+                ),
+              ]);
               toast.success("Buku tersimpan di katalog.");
               close();
             } catch (failure) {
@@ -1125,10 +1313,47 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
               </label>
             )}
             {isEbook && (
-              <p className="muted span-two">
-                Harga e-book mengatur katalog. Pengunggahan dan akses naskah
-                digital belum tersedia di tahap ini.
-              </p>
+              <div className="span-two">
+                <label>
+                  Naskah e-book privat (.txt, maks. 10 MB — hanya milik sendiri
+                  atau domain publik)
+                  <Input
+                    type="file"
+                    accept=".txt,text/plain"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      if (!/\.txt$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+                        toast.error("Gunakan file teks .txt maksimal 10 MB.");
+                        e.target.value = "";
+                        return;
+                      }
+                      setManuscriptFile(file);
+                      setClearManuscript(false);
+                    }}
+                  />
+                </label>
+                <p className="muted small" style={{ marginTop: 6 }}>
+                  {manuscriptFile
+                    ? `Siap diunggah: ${manuscriptFile.name}`
+                    : book?.readable && !clearManuscript
+                      ? "Naskah privat tersimpan di penyimpanan aman. E-book ini dapat dibeli via Xendit Live."
+                      : "Belum ada naskah privat. Tanpa naskah, tombol pembelian e-book tetap nonaktif."}
+                </p>
+                {book?.readable && !clearManuscript && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setClearManuscript(true);
+                      setManuscriptFile(undefined);
+                    }}
+                  >
+                    Lepas naskah e-book
+                  </Button>
+                )}
+              </div>
             )}
             <label className="check-label">
               <Switch checked={preorder} onCheckedChange={setPreorder} />{" "}

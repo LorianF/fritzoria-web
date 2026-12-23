@@ -1,0 +1,268 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+
+async function loadMigration(name) {
+  const sql = await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8');
+  return sql.replace('create extension if not exists pgcrypto;', '');
+}
+
+test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, reviews, reader and atomic settlement', async (t) => {
+  const db = new PGlite();
+  const buyer = '00000000-0000-4000-8000-000000000001';
+  const other = '00000000-0000-4000-8000-000000000002';
+  const admin = '00000000-0000-4000-8000-000000000005';
+  const addr = '00000000-0000-4000-8000-000000000003';
+
+  const asUser = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create role service_role bypassrls;
+      create role supabase_auth_admin;
+      create schema auth;
+      create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create schema storage;
+      create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects(id uuid primary key, bucket_id text);
+      alter table storage.objects enable row level security;
+      create publication supabase_realtime;
+      grant usage on schema public, auth to anon, authenticated, service_role;
+    `);
+
+    for (const file of [
+      '202609090001_fritzoria_core.sql',
+      '202609090002_admin_books.sql',
+      '202609090003_categories.sql',
+      '202609100001_checkout.sql',
+      '202609110001_qa_cod.sql',
+      '20260911092022_simulation_orders.sql',
+      '20260923111051_customer_sandbox_payments.sql',
+      '20260924153316_support_chat.sql',
+      '20260924154453_optimize_support_chat.sql',
+      '20260924170011_harden_privileged_functions_and_rate_limits.sql',
+      '20260927020150_optimize_store_rls_and_rate_limits.sql',
+      '202612240001_store_features.sql',
+      '202612240002_xendit_live_payments.sql',
+    ]) {
+      await db.exec(await loadMigration(file));
+    }
+
+    await db.exec(`grant all on all tables in schema public to service_role;
+      grant all on all sequences in schema public to service_role;`);
+
+    await db.query('insert into auth.users(id, email, raw_user_meta_data) values ($1,$2,$3),($4,$5,$6),($7,$8,$9)', [
+      buyer, 'buyer@example.test', JSON.stringify({ name: 'Buyer Satu' }),
+      other, 'other@example.test', JSON.stringify({ name: 'Buyer Dua' }),
+      admin, 'admin@example.test', JSON.stringify({ name: 'Admin Toko' }),
+    ]);
+    await db.query("update public.profiles set role='admin' where id=$1", [admin]);
+    await db.query(`insert into public.addresses(id,user_id,label,recipient_name,phone,city,province,postal_code,street,is_primary)
+      values ($1,$2,'Rumah','Buyer Satu','081234567890','Jakarta','DKI Jakarta','12345','Jalan Uji Nomor 1',true)`, [addr, buyer]);
+    await db.exec(`
+      insert into public.categories(name) values ('Fiksi');
+      insert into public.books(slug,title,author,category,language,cover_url,source_url,summary,physical_price,original_price,stock,ebook_price,reader_path)
+      values
+        ('buku-fisik','Buku Fisik','Penulis A','Fiksi','Indonesia','/cover.jpg','https://example.test','Ringkasan buku fisik uji untuk transaksi',100000,120000,5,60000,null),
+        ('buku-digital','Buku Digital','Penulis B','Fiksi','Indonesia','/cover.jpg','https://example.test','Ringkasan buku digital dengan naskah privat',80000,80000,3,50000,'buku-digital/naskah.txt');
+      insert into public.vouchers(code,percent,max_discount,min_subtotal,quota,active,description)
+      values ('QUOTA1',20,40000,100000,1,true,'Diskon 20% kuota 1');
+    `);
+
+    await t.test('COD checkout applies server-side voucher, enforces quota, and restores quota on cancel', async () => {
+      await db.exec('set role authenticated');
+      await asUser(buyer);
+      const key1 = '00000000-0000-4000-8000-000000000101';
+      // 2 x 100,000 = 200,000; QUOTA1 20% = 40,000 -> after discount = 160,000 (<250k) -> shipping 18,000 -> total 178,000
+      const num = (await db.query(
+        'select public.create_cod_order($1,$2,$3::jsonb,$4,$5,$6,$7) as n',
+        [key1, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 2 }]), 'Reguler', '', 178000, 'quota1'],
+      )).rows[0].n;
+      const order = (await db.query('select * from public.orders where order_number=$1', [num])).rows[0];
+      assert.equal(order.voucher_code, 'QUOTA1');
+      assert.equal(order.discount, 40000);
+      assert.equal(order.shipping, 18000);
+      assert.equal(order.total, 178000);
+
+      // Quota exhausted for second order
+      const key2 = '00000000-0000-4000-8000-000000000102';
+      await assert.rejects(
+        db.query('select public.create_cod_order($1,$2,$3::jsonb,$4,$5,$6,$7)', [
+          key2, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 1 }]), 'Reguler', '', 98000, 'QUOTA1',
+        ]),
+        /Kuota voucher/,
+      );
+
+      // Cancel order restores stock AND voucher quota
+      await db.query("select public.transition_order($1,'Menunggu pembayaran','Dibatalkan')", [num]);
+      await db.exec('reset role');
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 5);
+      assert.equal((await db.query("select used_count from public.vouchers where code='QUOTA1'")).rows[0].used_count, 0);
+    });
+
+    await t.test('Xendit Live RPCs: service_role only, QRIS, atomic stock/voucher, sticky settlement, tracking & restock', async () => {
+      await db.exec('set role authenticated');
+      await asUser(buyer);
+      const liveKey1 = '00000000-0000-4000-8000-000000000201';
+      // Authenticated cannot call service_role payment RPCs
+      await assert.rejects(
+        db.query('select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9)', [
+          liveKey1, buyer, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 2 }]), 'Reguler', 'QRIS', '', 218000, null,
+        ]),
+        /permission denied/,
+      );
+
+      await db.exec('reset role; set role service_role');
+      // Rejects e-book without reader_path
+      await assert.rejects(
+        db.query('select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9)', [
+          liveKey1, buyer, null, JSON.stringify([{ slug: 'buku-fisik', format: 'ebook', qty: 1 }]), 'Reguler', 'QRIS', '', 60000, null,
+        ]),
+        /E-book belum tersedia/,
+      );
+
+      // Reserve physical order with QRIS + BACA10 (200k - 20k + 18k = 198k)
+      const res1 = (await db.query(
+        'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+        [liveKey1, buyer, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 2 }]), 'Reguler', 'QRIS', 'Bungkus rapi', 198000, 'BACA10'],
+      )).rows[0].r;
+      assert.equal(res1.created, true);
+      assert.equal(res1.order.total, 198000);
+      assert.equal(res1.order.discount, 20000);
+      assert.equal(res1.order.payment_channel, 'QRIS');
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 3);
+
+      // Idempotent retry returns same order without double-deducting stock
+      const res1Retry = (await db.query(
+        'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+        [liveKey1, buyer, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 2 }]), 'Reguler', 'QRIS', 'Bungkus rapi', 198000, 'BACA10'],
+      )).rows[0].r;
+      assert.equal(res1Retry.created, false);
+      assert.equal(res1Retry.order.id, res1.order.id);
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 3);
+
+      // Reconcile ACTIVE -> COMPLETED -> sticky against EXPIRED/ACTIVE
+      const sessionId = 'ps-live1234567890123456789012';
+      const active = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res1.order.id, buyer, sessionId, 'ACTIVE', 'https://checkout.xendit.co/sessions/live1', null,
+      ])).rows[0].r;
+      assert.equal(active.status, 'Menunggu pembayaran');
+
+      const completed = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res1.order.id, buyer, sessionId, 'COMPLETED', 'https://checkout.xendit.co/sessions/live1', null,
+      ])).rows[0].r;
+      assert.equal(completed.status, 'Diproses');
+      assert.ok(completed.paid_at);
+
+      const staleExpired = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res1.order.id, buyer, sessionId, 'EXPIRED', 'https://checkout.xendit.co/sessions/live1', null,
+      ])).rows[0].r;
+      assert.equal(staleExpired.status, 'Diproses');
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 3);
+
+      // Admin ships with tracking number & courier via transition_order
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      await db.query("select public.transition_order($1,'Diproses','Dikirim','', 'JNE123456789', 'JNE Reguler')", [res1.order.order_number]);
+      const shipped = (await db.query('select status, tracking_number, tracking_courier from public.orders where id=$1', [res1.order.id])).rows[0];
+      assert.equal(shipped.status, 'Dikirim');
+      assert.equal(shipped.tracking_number, 'JNE123456789');
+      assert.equal(shipped.tracking_courier, 'JNE Reguler');
+
+      // Expired live order restores stock once; late COMPLETED moves to Menunggu verifikasi (no oversell)
+      await db.exec('reset role; set role service_role');
+      const liveKey2 = '00000000-0000-4000-8000-000000000202';
+      const res2 = (await db.query(
+        'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+        [liveKey2, buyer, addr, JSON.stringify([{ slug: 'buku-fisik', format: 'fisik', qty: 2 }]), 'Reguler', 'DANA', '', 218000, null],
+      )).rows[0].r;
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 1);
+
+      const session2 = 'ps-live2234567890123456789012';
+      const exp = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res2.order.id, buyer, session2, 'EXPIRED', 'https://checkout.xendit.co/sessions/live2', null,
+      ])).rows[0].r;
+      assert.equal(exp.status, 'Pembayaran gagal');
+      assert.equal(exp.stock_restored, true);
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 3);
+
+      const latePaid = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res2.order.id, buyer, session2, 'COMPLETED', 'https://checkout.xendit.co/sessions/live2', null,
+      ])).rows[0].r;
+      assert.equal(latePaid.status, 'Menunggu verifikasi');
+
+      // Readable e-book live order: 0 shipping, completes directly to Selesai
+      const liveKey3 = '00000000-0000-4000-8000-000000000203';
+      const res3 = (await db.query(
+        'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+        [liveKey3, buyer, null, JSON.stringify([{ slug: 'buku-digital', format: 'ebook', qty: 1 }]), 'Reguler', 'QRIS', '', 50000, null],
+      )).rows[0].r;
+      assert.equal(res3.order.shipping, 0);
+      assert.equal(res3.order.total, 50000);
+      const digitalDone = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res3.order.id, buyer, 'ps-live3234567890123456789012', 'COMPLETED', 'https://checkout.xendit.co/sessions/live3', null,
+      ])).rows[0].r;
+      assert.equal(digitalDone.status, 'Selesai');
+    });
+
+    await t.test('verified reviews RLS, reader_states isolation, store_settings & newsletter privacy', async () => {
+      await db.exec('reset role');
+      const bookId = (await db.query("select id from public.books where slug='buku-fisik'")).rows[0].id;
+
+      // Other user never bought buku-fisik -> cannot insert review
+      await db.exec('set role authenticated');
+      await asUser(other);
+      await assert.rejects(
+        db.query('insert into public.reviews(user_id,book_id,rating,body,reviewer_name) values ($1,$2,5,$3,$4)', [
+          other, bookId, 'Ulasan palsu tanpa pembelian', 'Buyer Dua',
+        ]),
+        /row-level security/,
+      );
+
+      // Buyer has paid Xendit order for buku-fisik -> can insert review
+      await asUser(buyer);
+      await db.query('insert into public.reviews(user_id,book_id,rating,body,reviewer_name) values ($1,$2,5,$3,$4)', [
+        buyer, bookId, 'Buku sangat bagus dan pengiriman cepat.', 'Buyer Satu',
+      ]);
+      assert.equal((await db.query('select count(*)::int as n from public.reviews')).rows[0].n, 1);
+
+      // Admin hides review; buyer cannot un-hide it
+      await asUser(admin);
+      await db.query('update public.reviews set hidden=true where user_id=$1 and book_id=$2', [buyer, bookId]);
+      await asUser(buyer);
+      const upd = await db.query('update public.reviews set hidden=false where user_id=$1 and book_id=$2 returning id', [buyer, bookId]);
+      assert.equal(upd.rows.length, 0);
+
+      // Reader states isolated per user (supports free classic slug)
+      await db.query("insert into public.reader_states(user_id,book_slug,page,bookmarks) values ($1,'pride-and-prejudice',12,array[3,12])", [buyer]);
+      assert.equal((await db.query('select page from public.reader_states')).rows[0].page, 12);
+      await asUser(other);
+      assert.equal((await db.query('select * from public.reader_states')).rows.length, 0);
+
+      // Store settings: customer read-only (RLS update affects 0 rows), admin writable
+      assert.equal((await db.query("select value from public.store_settings where key='home_banner'")).rows.length, 1);
+      const blockedBanner = await db.query("update public.store_settings set value='Hacked' where key='home_banner' returning key");
+      assert.equal(blockedBanner.rows.length, 0);
+      assert.notEqual((await db.query("select value from public.store_settings where key='home_banner'")).rows[0].value, 'Hacked');
+      await asUser(admin);
+      await db.query("update public.store_settings set value='Rak buku pilihan terbaik.' where key='home_banner'");
+      assert.equal((await db.query("select value from public.store_settings where key='home_banner'")).rows[0].value, 'Rak buku pilihan terbaik.');
+
+      // Newsletter: anon can insert, cannot select; admin can select
+      await db.exec('reset role; set role anon');
+      await db.query("insert into public.newsletter_subscribers(email) values ('pembaca@example.test')");
+      await assert.rejects(db.query('select * from public.newsletter_subscribers'), /permission denied/);
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      assert.equal((await db.query('select count(*)::int as n from public.newsletter_subscribers')).rows[0].n, 1);
+    });
+  } finally {
+    await db.close();
+  }
+});

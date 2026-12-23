@@ -7,7 +7,7 @@ import {user,books} from './qa-fixtures.mjs';
 const base='http://127.0.0.1:5176';
 let server,browser,logs='';
 before(async()=>{
-  server=spawn(process.execPath,['--import','./tests/xendit-server-fixture.mjs','node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','5176'],{env:{...process.env,VERCEL_ENV:'preview',XENDIT_SECRET_KEY:'xnd_development_fixture'},stdio:['ignore','pipe','pipe'],windowsHide:true});
+  server=spawn(process.execPath,['--import','./tests/xendit-server-fixture.mjs','node_modules/next/dist/bin/next','start','--hostname','127.0.0.1','--port','5176'],{env:{...process.env,VERCEL_ENV:'preview',XENDIT_SECRET_KEY:'xnd_development_fixture',SUPABASE_SERVICE_ROLE_KEY:'fixture-service'},stdio:['ignore','pipe','pipe'],windowsHide:true});
   server.stdout.on('data',b=>logs+=b);server.stderr.on('data',b=>logs+=b);
   for(let i=0;i<60;i++){try{if((await fetch(base)).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));}
   assert.equal(server.exitCode,null,logs);

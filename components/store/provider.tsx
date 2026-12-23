@@ -12,14 +12,26 @@ import { toast, Toaster } from "sonner";
 import { useRouter } from "next/navigation";
 import initial from "@/lib/store/catalog.json";
 import type { State, Book, Format, OrderStatus } from "@/lib/store/types";
-import { available } from "@/lib/store/logic";
+import { available, isEbookPurchasable } from "@/lib/store/logic";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
-import { loadOrders, transitionCodOrder } from "@/lib/supabase/orders";
+import {
+  loadOrders,
+  transitionCodOrder,
+  transitionOrder,
+} from "@/lib/supabase/orders";
 import { fromDatabaseBook, type DatabaseBook } from "@/lib/supabase/books";
 import {
   loadRemoteUserState,
   syncRemoteUserState,
 } from "@/lib/supabase/user-state";
+import {
+  loadRemoteReaderStates,
+  loadRemoteReviews,
+  loadStoreBanner,
+  loadVouchers,
+  saveRemoteReaderState,
+} from "@/lib/supabase/store-features";
+
 const KEY = "fritzoria-store-v2";
 const CART_KEY = "fritzoria-cart-v1";
 const PRIVATE_KEY = "fritzoria-private-v1";
@@ -61,8 +73,11 @@ const blank: State = {
 };
 type Update = (fn: (s: State) => State) => void;
 type UpdateAccount = (fn: (s: State) => State) => Promise<void>;
+type TrackingInput = { trackingNumber?: string; trackingCourier?: string };
+
 const guestEntries = <T,>(values: Record<string, T>) =>
   Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("guest:")));
+
 function persistState(next: State) {
   const safe = {
     ...blank,
@@ -74,25 +89,30 @@ function persistState(next: State) {
   localStorage.setItem(KEY, JSON.stringify(safe));
   localStorage.setItem(CART_KEY, JSON.stringify(next.cart));
   if (next.session) {
-    sessionStorage.setItem(PRIVATE_KEY, JSON.stringify({
-      email: next.session,
-      reviews: next.reviews,
-      progress: next.progress,
-      bookmarks: next.bookmarks,
-      subscribed: next.subscribed,
-    }));
+    sessionStorage.setItem(
+      PRIVATE_KEY,
+      JSON.stringify({
+        email: next.session,
+        progress: next.progress,
+        bookmarks: next.bookmarks,
+        subscribed: next.subscribed,
+      }),
+    );
   } else {
     sessionStorage.removeItem(PRIVATE_KEY);
   }
 }
+
 const Context = createContext<{
   state: State;
   ready: boolean;
   accountReady: boolean;
+  userId: string | null;
   isAdmin: boolean;
   ordersReady: boolean;
   ordersError: string;
   refreshOrders: () => Promise<void>;
+  refreshStoreMeta: () => Promise<void>;
   books: Book[];
   booksReady: boolean;
   booksError: string;
@@ -100,20 +120,29 @@ const Context = createContext<{
   acceptBooks: (books: Book[], deletedSlug?: string) => void;
   update: Update;
   updateAccount: UpdateAccount;
+  saveReaderProgress: (slug: string, page: number, bookmarks: number[]) => void;
   add: (slug: string, format: Format, qty?: number) => boolean;
   wish: (slug: string) => void;
-  transition: (id: string, status: OrderStatus, reason?: string) => Promise<boolean>;
+  transition: (
+    id: string,
+    status: OrderStatus,
+    reason?: string,
+    tracking?: TrackingInput,
+  ) => Promise<boolean>;
 } | null>(null);
+
 export function StoreProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [state, setState] = useState<State>(blank);
   const [ready, setReady] = useState(false);
   const [accountReady, setAccountReady] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [remoteBooks, setRemoteBooks] = useState<Book[] | null>(null);
   const [booksReady, setBooksReady] = useState(false);
   const [booksError, setBooksError] = useState("");
   const booksRequest = useRef(0);
+
   const refreshBooks = useCallback(async () => {
     const request = ++booksRequest.current;
     setBooksReady(false);
@@ -135,6 +164,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (request === booksRequest.current) setBooksReady(true);
     }
   }, []);
+
   const acceptBooks = (saved: Book[], deletedSlug?: string) => {
     ++booksRequest.current;
     setRemoteBooks((current) => [
@@ -146,10 +176,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     ]);
     setBooksReady(true);
   };
+
   const ref = useRef(state);
   const [ordersReady, setOrdersReady] = useState(false);
   const [ordersError, setOrdersError] = useState("");
   const ordersRequest = useRef(0);
+
   const refreshOrders = useCallback(async () => {
     const request = ++ordersRequest.current;
     const email = ref.current.session;
@@ -164,29 +196,72 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (ref.current.session === email && request === ordersRequest.current)
         setOrdersError("Pesanan tidak dapat dimuat. Coba muat ulang.");
     } finally {
-      if (ref.current.session === email && request === ordersRequest.current) setOrdersReady(true);
+      if (ref.current.session === email && request === ordersRequest.current)
+        setOrdersReady(true);
     }
   }, [isAdmin]);
+
+  const metaRequest = useRef(0);
+  const refreshStoreMeta = useCallback(async () => {
+    const request = ++metaRequest.current;
+    try {
+      const [vouchers, banner, reviews] = await Promise.all([
+        loadVouchers().catch(() => null),
+        loadStoreBanner().catch(() => null),
+        loadRemoteReviews().catch(() => null),
+      ]);
+      if (request !== metaRequest.current) return;
+      const next: State = {
+        ...ref.current,
+        vouchers: vouchers && vouchers.length ? vouchers : vouchers === null ? ref.current.vouchers : [],
+        banner: banner || ref.current.banner,
+        reviews: reviews !== null ? reviews : ref.current.reviews,
+      };
+      ref.current = next;
+      setState(next);
+    } catch {
+      /* gracefully keep fallback store metadata */
+    }
+  }, []);
+
   useEffect(() => {
     if (state.session && accountReady) void refreshOrders();
   }, [state.session, accountReady, refreshOrders]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void refreshStoreMeta(), 0);
+    return () => window.clearTimeout(timer);
+  }, [refreshStoreMeta, isAdmin, state.session]);
+
   const update: Update = useCallback((fn) => {
     const previous = ref.current;
     const proposed = fn(previous);
     const signingOut = Boolean(previous.session && proposed.session === null);
-    const next = signingOut ? { ...blank, cart: proposed.cart, seen: proposed.seen,
-      progress: guestEntries(proposed.progress),
-      bookmarks: guestEntries(proposed.bookmarks) } : proposed;
+    const next = signingOut
+      ? {
+          ...blank,
+          banner: previous.banner,
+          vouchers: previous.vouchers,
+          reviews: previous.reviews.filter((r) => !r.hidden),
+          cart: proposed.cart,
+          seen: proposed.seen,
+          progress: guestEntries(proposed.progress),
+          bookmarks: guestEntries(proposed.bookmarks),
+        }
+      : proposed;
     ref.current = next;
     setState(next);
     if (signingOut) {
       setIsAdmin(false);
+      setUserId(null);
       setAccountReady(true);
       setOrdersReady(false);
       setOrdersError("");
-      void getSupabaseBrowserClient().auth.signOut().catch(() =>
-        toast.error("Sesi belum dapat ditutup. Coba keluar kembali."),
-      );
+      void getSupabaseBrowserClient()
+        .auth.signOut()
+        .catch(() =>
+          toast.error("Sesi belum dapat ditutup. Coba keluar kembali."),
+        );
     }
     try {
       persistState(next);
@@ -196,6 +271,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       );
     }
   }, []);
+
   const accountQueue = useRef<Promise<void>>(Promise.resolve());
   const updateAccount: UpdateAccount = (fn) => {
     const job = accountQueue.current.then(async () => {
@@ -205,17 +281,46 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await syncRemoteUserState(previous, next);
       if (ref.current.session !== previous.session)
         throw new Error("Akun berubah saat menyimpan. Muat ulang dan coba lagi.");
-      const merged = { ...ref.current, profiles: next.profiles,
-        addresses: next.addresses, wish: next.wish };
+      const merged = {
+        ...ref.current,
+        profiles: next.profiles,
+        addresses: next.addresses,
+        wish: next.wish,
+      };
       ref.current = merged;
       setState(merged);
-      try { persistState(merged); } catch {
-        toast.error("Data tersimpan di akun, tetapi cache perangkat belum diperbarui.");
+      try {
+        persistState(merged);
+      } catch {
+        toast.error(
+          "Data tersimpan di akun, tetapi cache perangkat belum diperbarui.",
+        );
       }
     });
     accountQueue.current = job.catch(() => {});
     return job;
   };
+
+  const readerSyncTimer = useRef<number | undefined>(undefined);
+  const saveReaderProgress = useCallback(
+    (slug: string, page: number, bookmarks: number[]) => {
+      const key = `${ref.current.session || "guest"}:${slug}`;
+      update((s) => ({
+        ...s,
+        progress: { ...s.progress, [key]: page },
+        bookmarks: { ...s.bookmarks, [key]: bookmarks },
+      }));
+      if (!ref.current.session) return;
+      if (readerSyncTimer.current) window.clearTimeout(readerSyncTimer.current);
+      readerSyncTimer.current = window.setTimeout(() => {
+        void saveRemoteReaderState(slug, page, bookmarks).catch(() => {
+          /* local session fallback remains intact */
+        });
+      }, 350);
+    },
+    [update],
+  );
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
@@ -238,7 +343,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             cart,
             seen: Array.isArray(parsed.seen) ? parsed.seen : [],
             progress: guestEntries((parsed.progress || {}) as Record<string, number>),
-            bookmarks: guestEntries((parsed.bookmarks || {}) as Record<string, number[]>),
+            bookmarks: guestEntries(
+              (parsed.bookmarks || {}) as Record<string, number[]>,
+            ),
           };
           ref.current = next;
           queueMicrotask(() => setState(next));
@@ -259,9 +366,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               const candidate = JSON.parse(savedCart);
               if (Array.isArray(candidate)) n.cart = candidate;
             }
-            const next = { ...ref.current, cart: n.cart, seen: n.seen || [],
-              progress: { ...ref.current.progress, ...guestEntries((n.progress || {}) as Record<string, number>) },
-              bookmarks: { ...ref.current.bookmarks, ...guestEntries((n.bookmarks || {}) as Record<string, number[]>) } };
+            const next = {
+              ...ref.current,
+              cart: n.cart,
+              seen: n.seen || [],
+              progress: {
+                ...ref.current.progress,
+                ...guestEntries((n.progress || {}) as Record<string, number>),
+              },
+              bookmarks: {
+                ...ref.current.bookmarks,
+                ...guestEntries((n.bookmarks || {}) as Record<string, number[]>),
+              },
+            };
             ref.current = next;
             setState(next);
           }
@@ -276,20 +393,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (email && current.session !== email) {
         try {
           const saved = JSON.parse(sessionStorage.getItem(PRIVATE_KEY) || "null");
-          if (saved?.email === email) privateState = {
-            reviews: Array.isArray(saved.reviews) ? saved.reviews : [],
-            progress: saved.progress || {},
-            bookmarks: saved.bookmarks || {},
-            subscribed: Array.isArray(saved.subscribed) ? saved.subscribed : [],
-          };
+          if (saved?.email === email)
+            privateState = {
+              progress: saved.progress || {},
+              bookmarks: saved.bookmarks || {},
+              subscribed: Array.isArray(saved.subscribed) ? saved.subscribed : [],
+            };
         } catch {}
       }
-      const base = current.session === email ? current : {
-        ...blank, cart: current.cart, seen: current.seen,
-        progress: guestEntries(current.progress),
-        bookmarks: guestEntries(current.bookmarks),
-        ...privateState,
-      };
+      const base =
+        current.session === email
+          ? current
+          : {
+              ...blank,
+              banner: current.banner,
+              vouchers: current.vouchers,
+              reviews: current.reviews,
+              cart: current.cart,
+              seen: current.seen,
+              progress: guestEntries(current.progress),
+              bookmarks: guestEntries(current.bookmarks),
+              ...privateState,
+            };
       const profiles =
         email && !base.profiles.some((p) => p.email === email)
           ? [
@@ -310,6 +435,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setOrdersError("");
         setAccountReady(!email);
         setIsAdmin(false);
+        if (!email) setUserId(null);
       }
       try {
         persistState(next);
@@ -330,11 +456,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       listener.subscription.unsubscribe();
     };
   }, []);
+
   useEffect(() => {
     if (!state.session) return;
     let active = true;
-    loadRemoteUserState()
-      .then((remote) => {
+    Promise.all([
+      loadRemoteUserState(),
+      loadRemoteReaderStates().catch(() => null),
+    ])
+      .then(([remote, readerStates]) => {
         if (!active || !remote) return;
         const current = ref.current;
         const next: State = {
@@ -352,9 +482,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             ...remote.addresses,
           ],
           wish: remote.wish,
+          progress: readerStates
+            ? { ...current.progress, ...readerStates.progress }
+            : current.progress,
+          bookmarks: readerStates
+            ? { ...current.bookmarks, ...readerStates.bookmarks }
+            : current.bookmarks,
         };
         ref.current = next;
         setState(next);
+        setUserId(remote.userId);
         setIsAdmin(remote.isAdmin);
         try {
           persistState(next);
@@ -368,10 +505,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       active = false;
     };
   }, [state.session]);
+
   useEffect(() => {
     const timer = window.setTimeout(() => void refreshBooks(), 0);
     return () => window.clearTimeout(timer);
   }, [refreshBooks, isAdmin, state.session]);
+
   const all = (s: State): Book[] =>
     remoteBooks !== null
       ? remoteBooks
@@ -379,31 +518,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           (b) => s.overrides[b.slug] || b,
         );
   const books = all(state);
+
   const add = (slug: string, format: Format, qty = 1) => {
     const s = ref.current;
-    const b = all(s).find((b) => b.slug === slug && !b.hidden);
-    if (format === "ebook" || b?.preorder) {
-      toast.info("Pembelian e-book dan preorder belum tersedia. Pilih buku fisik yang tersedia.");
+    const b = all(s).find((item) => item.slug === slug && !item.hidden);
+    if (!b) {
+      toast.error("Buku sedang tidak tersedia.");
       return false;
     }
-    if (!b || !available(b, format)) {
+    if (b.preorder) {
+      toast.info("Pembelian preorder belum tersedia. Pilih buku yang siap kirim.");
+      return false;
+    }
+    if (format === "ebook" && !isEbookPurchasable(b)) {
+      toast.info("Pembelian e-book belum tersedia untuk judul ini. Pilih buku fisik yang tersedia.");
+      return false;
+    }
+    if (!available(b, format)) {
       toast.error("Format ini sedang tidak tersedia.");
       return false;
     }
     const existing = s.cart.find((l) => l.slug === slug && l.format === format);
+    if (format === "ebook" && existing) {
+      toast.info("E-book sudah ada di keranjang.");
+      return true;
+    }
     if (format === "fisik" && (existing?.qty || 0) + qty > b.stock) {
       toast.error(`Tersisa ${b.stock} buku dalam stok.`);
       return false;
     }
-    update((s) => ({
-      ...s,
+    update((prev) => ({
+      ...prev,
       cart: existing
-        ? s.cart.map((l) =>
+        ? prev.cart.map((l) =>
             l.slug === slug && l.format === format
-              ? { ...l, qty: l.qty + qty }
+              ? { ...l, qty: format === "ebook" ? 1 : l.qty + qty }
               : l,
           )
-        : [...s.cart, { slug, format, qty }],
+        : [...prev.cart, { slug, format, qty: format === "ebook" ? 1 : qty }],
     }));
     toast.success(`${b.title} masuk keranjang`, {
       action: {
@@ -413,95 +565,76 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
     return true;
   };
+
   const wish = (slug: string) => {
     const saved = ref.current.wish.includes(slug);
     void updateAccount((s) => ({
       ...s,
       wish: saved ? s.wish.filter((x) => x !== slug) : [...s.wish, slug],
-    })).then(() => toast.success(
-      saved ? "Buku dihapus dari wishlist" : "Buku disimpan ke wishlist",
-    )).catch((error) => toast.error(error instanceof Error ? error.message : "Wishlist belum tersimpan."));
+    }))
+      .then(() =>
+        toast.success(
+          saved ? "Buku dihapus dari wishlist" : "Buku disimpan ke wishlist",
+        ),
+      )
+      .catch((error) =>
+        toast.error(
+          error instanceof Error ? error.message : "Wishlist belum tersimpan.",
+        ),
+      );
   };
+
   const transitionLocks = useRef(new Set<string>());
-  const transition = async (id: string, status: OrderStatus, reason = ""): Promise<boolean> => {
+  const transition = async (
+    id: string,
+    status: OrderStatus,
+    reason = "",
+    tracking?: TrackingInput,
+  ): Promise<boolean> => {
     const current = ref.current.orders.find((o) => o.id === id);
     if (!current || transitionLocks.current.has(id)) return false;
-    if (current.method === "COD") {
-      transitionLocks.current.add(id);
-      try {
+    transitionLocks.current.add(id);
+    try {
+      const hasTracking = Boolean(
+        tracking?.trackingNumber?.trim() || tracking?.trackingCourier?.trim(),
+      );
+      if (current.method === "COD" && !hasTracking) {
         await transitionCodOrder(id, current.status, status, reason);
-        await Promise.all([refreshOrders(), refreshBooks()]);
-        toast.success(`Pesanan: ${status}`);
-        return true;
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Status gagal disimpan. Muat ulang sebelum mencoba lagi.");
-        await refreshOrders();
-        return false;
-      } finally { transitionLocks.current.delete(id); }
-    }
-    const allowed: Record<OrderStatus, OrderStatus[]> = {
-      "Menunggu pembayaran": [
-        "Pembayaran gagal",
-        "Diproses",
-        "Selesai",
-        "Dibatalkan",
-      ],
-      "Pembayaran gagal": ["Menunggu pembayaran", "Dibatalkan"],
-      Diproses: ["Dikirim"],
-      Dikirim: ["Selesai"],
-      Selesai: ["Retur diajukan"],
-      "Retur diajukan": ["Dikembalikan", "Selesai"],
-      Dibatalkan: [],
-      Dikembalikan: [],
-    };
-    if (!allowed[current.status].includes(status)) {
-      toast.error("Perubahan status tidak valid.");
-      return false;
-    }
-    if (
-      status === "Selesai" &&
-      current.status === "Menunggu pembayaran" &&
-      current.lines.some((l) => l.format === "fisik")
-    )
-      return false;
-    update((s) => {
-      const overrides = { ...s.overrides };
-      if (status === "Dibatalkan" || status === "Dikembalikan") {
-        for (const l of current.lines.filter((l) => l.format === "fisik")) {
-          const b = all(s).find((b) => b.slug === l.slug);
-          if (b) overrides[b.slug] = { ...b, stock: b.stock + l.qty };
-        }
+      } else {
+        await transitionOrder(id, current.status, status, {
+          reason,
+          trackingNumber: tracking?.trackingNumber?.trim(),
+          trackingCourier: tracking?.trackingCourier?.trim(),
+        });
       }
-      return {
-        ...s,
-        overrides,
-        orders: s.orders.map((o) =>
-          o.id === id
-            ? {
-                ...o,
-                status,
-                history: [
-                  ...o.history,
-                  { status, date: new Date().toISOString() },
-                ],
-              }
-            : o,
-        ),
-      };
-    });
-    toast.success(`Pesanan: ${status}`);
-    return true;
+      await Promise.all([refreshOrders(), refreshBooks(), refreshStoreMeta()]);
+      toast.success(`Pesanan: ${status}`);
+      return true;
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Status gagal disimpan. Muat ulang sebelum mencoba lagi.",
+      );
+      await refreshOrders();
+      return false;
+    } finally {
+      transitionLocks.current.delete(id);
+    }
   };
+
   return (
     <Context.Provider
       value={{
         state,
         ready,
         accountReady,
+        userId,
         isAdmin,
         ordersReady,
         ordersError,
         refreshOrders,
+        refreshStoreMeta,
         books,
         booksReady,
         booksError,
@@ -509,6 +642,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         acceptBooks,
         update,
         updateAccount,
+        saveReaderProgress,
         add,
         wish,
         transition,
@@ -519,6 +653,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
+
 export function useStore() {
   const c = useContext(Context);
   if (!c) throw Error("Store provider missing");

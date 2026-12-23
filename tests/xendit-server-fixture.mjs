@@ -6,6 +6,7 @@ globalThis.fetch=async(input,init)=>{
   const url=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
   const headers=new Headers(init?.headers);
   if(url.pathname==='/auth/v1/user')return Response.json(user);
+  if(url.pathname==='/rest/v1/rpc/consume_server_rate_limit')return Response.json(true);
   if(url.pathname==='/rest/v1/profiles'){
     if(init?.method&&init.method!=='GET')throw new Error('Database mutation forbidden in sandbox');
     return Response.json({role:headers.get('authorization')==='Bearer customer-fixture'?'customer':'admin'});

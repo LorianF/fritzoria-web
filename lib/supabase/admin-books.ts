@@ -14,7 +14,7 @@ export function bookError(error: unknown): string {
   )
     return "Izin ditolak. Pastikan akun admin dan migrasi CRUD buku sudah dijalankan.";
   if (/bucket not found/i.test(e.message || ""))
-    return "Penyimpanan sampul belum siap. Jalankan migrasi CRUD buku.";
+    return "Penyimpanan file belum siap. Jalankan migrasi terbaru di Supabase.";
   return (
     e.message || "Perubahan gagal disimpan. Periksa koneksi dan coba lagi."
   );
@@ -24,14 +24,26 @@ export async function saveBook(
   book: Book,
   existing: boolean,
   coverFile?: File,
+  manuscriptFile?: File,
+  clearManuscript = false,
 ) {
   validateBook(book);
   if (!coverFile && !/^(https?:\/\/|\/[^/])/.test(book.cover))
     throw Error("Unggah sampul buku yang valid.");
   const db = getSupabaseBrowserClient();
-  const { data: category, error: categoryFailure } = await db.from('categories').select('id').eq('name', book.category).maybeSingle();
-  if (categoryFailure) throw Error('Kategori tidak dapat diperiksa. Pastikan migrasi kategori sudah dijalankan.');
-  if (!category) throw Error('Kategori sudah berubah atau tidak tersedia. Muat ulang pilihan kategori.');
+  const { data: category, error: categoryFailure } = await db
+    .from("categories")
+    .select("id")
+    .eq("name", book.category)
+    .maybeSingle();
+  if (categoryFailure)
+    throw Error(
+      "Kategori tidak dapat diperiksa. Pastikan migrasi kategori sudah dijalankan.",
+    );
+  if (!category)
+    throw Error(
+      "Kategori sudah berubah atau tidak tersedia. Muat ulang pilihan kategori.",
+    );
   let cover = book.cover;
   if (coverFile) {
     if (
@@ -51,8 +63,33 @@ export async function saveBook(
     if (error) throw error;
     cover = db.storage.from("book-covers").getPublicUrl(path).data.publicUrl;
   }
-  // Never publish reader manuscripts in the publicly readable books table.
-  const values = {
+
+  // Private e-book manuscripts live in the private ebook-manuscripts bucket (never public URLs).
+  let readerPath: string | null | undefined =
+    book.ebookPrice === undefined || clearManuscript
+      ? null
+      : book.readerPath ?? undefined;
+  if (manuscriptFile && book.ebookPrice !== undefined) {
+    if (
+      (manuscriptFile.type && manuscriptFile.type !== "text/plain") ||
+      !/\.txt$/i.test(manuscriptFile.name) ||
+      manuscriptFile.size === 0 ||
+      manuscriptFile.size > 10 * 1024 * 1024
+    ) {
+      throw Error("Naskah e-book harus berupa file teks (.txt) maksimal 10 MB.");
+    }
+    const path = `${book.slug}/${crypto.randomUUID()}.txt`;
+    const { error } = await db.storage
+      .from("ebook-manuscripts")
+      .upload(path, manuscriptFile, {
+        upsert: false,
+        contentType: "text/plain",
+      });
+    if (error) throw error;
+    readerPath = path;
+  }
+
+  const values: Record<string, unknown> = {
     slug: book.slug,
     title: book.title,
     author: book.author,
@@ -74,11 +111,14 @@ export async function saveBook(
     preorder: !!book.preorder,
     release_date: book.preorder ? book.releaseDate : null,
   };
+  if (readerPath !== undefined) {
+    values.reader_path = readerPath;
+  }
+
   const query = existing
     ? db.from("books").update(values).eq("slug", book.slug)
     : db.from("books").insert(values);
   const { data, error } = await query.select("*").single();
-  // Keep uploaded assets on ambiguous network failures: the write may have committed.
   if (error) throw error;
   return fromDatabaseBook(data as DatabaseBook);
 }

@@ -8,25 +8,35 @@ import {
   Blank,
   CheckoutProgress,
   Cover,
+  Input,
   PageHead,
   Pick,
   Go,
   LoadingState,
 } from "./shared";
 import { AddressEditor } from "./account";
-import { totals, money, cartError } from "@/lib/store/logic";
+import { totals, money, cartError, voucherUsable, isVoucherExpired } from "@/lib/store/logic";
 import { createOrder } from "@/lib/supabase/orders";
 import { SimulationCheckout } from "./simulation-checkout";
+import { LiveCheckout } from "./live-checkout";
 import {
   Banknote,
   Check,
   CreditCard,
   MapPin,
+  QrCode,
   ShieldCheck,
+  Tag,
   Truck,
 } from "lucide-react";
 
-export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
+export function Checkout({
+  testEnabled = false,
+  liveEnabled = false,
+}: {
+  testEnabled?: boolean;
+  liveEnabled?: boolean;
+}) {
   const {
     state,
     accountReady,
@@ -36,11 +46,15 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
     update,
     refreshBooks,
     refreshOrders,
+    refreshStoreMeta,
   } = useStore();
   const [address, setAddress] = useState("");
-  const [testMode, setTestMode] = useState(false);
+  const [mode, setMode] = useState<"cod" | "live" | "test">("cod");
   const [courier, setCourier] = useState("Reguler");
   const [note, setNote] = useState("");
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedCode, setAppliedCode] = useState("");
+  const [voucherError, setVoucherError] = useState("");
   const [editor, setEditor] = useState(false);
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,16 +67,24 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
     addresses.find((a) => a.id === address) ||
     addresses.find((a) => a.primary) ||
     addresses[0];
-  const total = totals(state.cart, books, undefined, courier);
+
+  const activeVoucher = appliedCode
+    ? state.vouchers.find((v) => v.code === appliedCode.toUpperCase())
+    : undefined;
+  const total = totals(state.cart, books, activeVoucher, courier);
+
   const invalid =
     cartError(state.cart, books) ||
     (state.cart.some((l) => l.format !== "fisik")
-      ? "Checkout COD hanya tersedia untuk buku fisik. Hapus e-book dari keranjang terlebih dahulu."
+      ? liveEnabled
+        ? "Keranjang berisi e-book. Gunakan Pembayaran Online (Xendit) untuk menyelesaikan checkout e-book."
+        : "Checkout COD hanya tersedia untuk buku fisik. Hapus e-book dari keranjang terlebih dahulu."
       : "") ||
     (state.cart.some((l) => books.find((b) => b.slug === l.slug)?.preorder)
-      ? "Buku preorder belum tersedia untuk checkout COD."
+      ? "Buku preorder belum tersedia untuk checkout."
       : "");
-  if (!accountReady) return <LoadingState title="Memuat checkout" rows={2}/>;
+
+  if (!accountReady) return <LoadingState title="Memuat checkout" rows={2} />;
   if (!state.session)
     return (
       <div className="wrap">
@@ -88,13 +110,28 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
         <Go href={`/pesanan/${created}`}>Lihat pesanan</Go>
       </div>
     );
+  if (liveEnabled && mode === "live") {
+    return (
+      <LiveCheckout
+        initialVoucher={appliedCode}
+        onBack={() => setMode("cod")}
+      />
+    );
+  }
+  if (testEnabled && mode === "test") {
+    return <SimulationCheckout onBack={() => setMode("cod")} />;
+  }
   if (!state.cart.length)
     return (
       <div className="wrap">
         <Blank
           pageTitle
           title="Keranjang kosong"
-          text="Pilih buku fisik terlebih dahulu. Di checkout tersedia COD untuk pesanan asli serta 13 virtual account/e-wallet Xendit Mode Tes tanpa uang sungguhan."
+          text={
+            liveEnabled
+              ? "Pilih buku di katalog terlebih dahulu. Di checkout tersedia COD serta pembayaran online Xendit (QRIS, VA, dan e-wallet)."
+              : "Pilih buku fisik terlebih dahulu. Di checkout tersedia COD untuk pesanan asli serta 13 virtual account/e-wallet Xendit Mode Tes tanpa uang sungguhan."
+          }
         />
         {testEnabled && (
           <p className="notice">
@@ -105,7 +142,35 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
         )}
       </div>
     );
-  if (testEnabled && testMode) return <SimulationCheckout onBack={()=>setTestMode(false)}/>;
+
+  const applyVoucher = () => {
+    setVoucherError("");
+    const code = voucherInput.trim().toUpperCase();
+    if (!code) {
+      setAppliedCode("");
+      return;
+    }
+    const found = state.vouchers.find((v) => v.code === code);
+    if (!found || !found.active) {
+      setVoucherError("Kode voucher tidak valid atau sedang nonaktif.");
+      return;
+    }
+    if (isVoucherExpired(found)) {
+      setVoucherError("Voucher sudah kedaluwarsa.");
+      return;
+    }
+    if (found.quota != null && (found.usedCount || 0) >= found.quota) {
+      setVoucherError("Kuota voucher sudah habis.");
+      return;
+    }
+    if (!voucherUsable(found, total.subtotal)) {
+      setVoucherError(`Minimum belanja untuk ${code} adalah ${money(found.min)}.`);
+      return;
+    }
+    setAppliedCode(code);
+    toast.success(`Voucher ${code} diterapkan.`);
+  };
+
   const submit = async () => {
     if (
       lock.current ||
@@ -120,14 +185,18 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
     setBusy(true);
     setError("");
     const lines = state.cart.map((l) => ({ ...l }));
+    const usableCode =
+      activeVoucher && voucherUsable(activeVoucher, total.subtotal)
+        ? activeVoucher.code
+        : "";
     try {
-      // Persist retries across reloads; never create a new key after an ambiguous failure.
       const fingerprint = JSON.stringify({
         user: state.session,
         lines: [...lines].sort((a, b) => a.slug.localeCompare(b.slug)),
         address: chosen.id,
         courier,
         note,
+        voucher: usableCode,
         total: total.total,
       });
       const storageKey = `fritzoria-checkout:${state.session}`;
@@ -149,6 +218,7 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
         courier,
         note,
         total: total.total,
+        voucherCode: usableCode || undefined,
       });
       setCreated(id);
       update((s) => ({
@@ -169,7 +239,7 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
       } catch {
         /* committed order remains valid */
       }
-      await Promise.all([refreshOrders(), refreshBooks()]);
+      await Promise.all([refreshOrders(), refreshBooks(), refreshStoreMeta()]);
       toast.success("Pesanan tersimpan. Pembayaran COD belum diterima.");
       router.push(`/pesanan/${id}`);
     } catch (e) {
@@ -184,21 +254,29 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
       setBusy(false);
     }
   };
+
   return (
     <div className="wrap checkout-page">
       <PageHead
         title="Checkout"
-        description={testEnabled ? "Buku fisik · COD atau pembayaran online Mode Tes" : "Buku fisik · Bayar di tempat (COD)"}
+        description={
+          liveEnabled
+            ? "Pilih bayar di tempat (COD) atau pembayaran online Xendit (QRIS, VA, E-wallet)"
+            : testEnabled
+              ? "Buku fisik · COD atau pembayaran online Mode Tes"
+              : "Buku fisik · Bayar di tempat (COD)"
+        }
       />
       <CheckoutProgress current={2} />
-      {testEnabled && (
+      {(liveEnabled || testEnabled) && (
         <section className="checkout-methods" aria-labelledby="payment-method-title">
           <div className="checkout-methods-copy">
             <p className="eyebrow">Pilih jalur pembayaran</p>
             <h2 id="payment-method-title">Bagaimana Anda ingin melanjutkan?</h2>
             <p>
-              COD membuat pesanan asli. Xendit Mode Tes hanya menguji alur
-              pembayaran tanpa uang sungguhan.
+              {liveEnabled
+                ? "COD dibayar saat barang tiba. Pembayaran online Xendit mendukung QRIS, VA, dan e-wallet dengan biaya admin Rp0."
+                : "COD membuat pesanan asli. Xendit Mode Tes hanya menguji alur pembayaran tanpa uang sungguhan."}
             </p>
           </div>
           <div className="checkout-method-grid">
@@ -207,115 +285,228 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
               className="checkout-method-card chosen"
               aria-pressed="true"
             >
-              <span className="checkout-method-icon"><Banknote size={22} /></span>
+              <span className="checkout-method-icon">
+                <Banknote size={22} />
+              </span>
               <span>
                 <strong>Bayar di tempat</strong>
                 <small>Pesanan asli · dibayar saat buku diterima</small>
               </span>
               <Check className="checkout-method-check" size={18} />
             </button>
-            <button
-              type="button"
-              className="checkout-method-card test"
-              aria-pressed="false"
-              onClick={() => setTestMode(true)}
-            >
-              <span className="checkout-method-icon"><CreditCard size={22} /></span>
+            {liveEnabled && (
+              <button
+                type="button"
+                className="checkout-method-card"
+                aria-pressed="false"
+                onClick={() => setMode("live")}
+              >
+                <span className="checkout-method-icon">
+                  <QrCode size={22} />
+                </span>
+                <span>
+                  <strong>Pembayaran Online Xendit</strong>
+                  <small>QRIS, 6 e-wallet & 7 VA · biaya admin Rp0</small>
+                </span>
+                <span className="small-tag">ONLINE</span>
+              </button>
+            )}
+            {testEnabled && (
+              <button
+                type="button"
+                className="checkout-method-card test"
+                aria-pressed="false"
+                onClick={() => setMode("test")}
+              >
+                <span className="checkout-method-icon">
+                  <CreditCard size={22} />
+                </span>
+                <span>
+                  <strong>Xendit Mode Tes</strong>
+                  <small>13 VA & e-wallet · tanpa uang sungguhan</small>
+                </span>
+                <span className="test-flag">MODE TES</span>
+              </button>
+            )}
+          </div>
+          {testEnabled && (
+            <div className="checkout-method-foot">
               <span>
-                <strong>Xendit Mode Tes</strong>
-                <small>13 VA & e-wallet · tanpa uang sungguhan</small>
+                <ShieldCheck size={16} /> Data tes tidak mengubah pesanan asli atau stok.
               </span>
-              <span className="test-flag">MODE TES</span>
-            </button>
-          </div>
-          <div className="checkout-method-foot">
-            <span><ShieldCheck size={16} /> Data tes tidak mengubah pesanan asli atau stok.</span>
-            <Go href="/pesanan-simulasi" outline>Riwayat Mode Tes</Go>
-          </div>
+              <Go href="/pesanan-simulasi" outline>
+                Riwayat Mode Tes
+              </Go>
+            </div>
+          )}
         </section>
       )}
       <div className="checkout-layout">
         <div className="panel checkout-form-panel">
           <fieldset disabled={busy}>
             <section className="checkout-form-section">
-            <div className="checkout-section-title">
-              <span>1</span>
-              <div><h2><MapPin size={20} /> Alamat pengiriman</h2><p>Pastikan penerima dan alamat sudah benar.</p></div>
-            </div>
-            <Pick
-              label="Pilih alamat"
-              value={chosen?.id || ""}
-              onChange={setAddress}
-              options={addresses.map((a) => [a.id, `${a.label} — ${a.name}`])}
-            />
-            {chosen && (
-              <p className="checkout-address-preview">
-                {chosen.name} · {chosen.phone}
-                <br />
-                {chosen.street}, {chosen.city}, {chosen.province}{" "}
-                {chosen.postal}
-              </p>
-            )}
-            <Button variant="outline" onClick={() => setEditor(true)}>
-              Tambah alamat
-            </Button>
-            </section>
-            <section className="checkout-form-section">
-            <div className="checkout-section-title">
-              <span>2</span>
-              <div><h2><Truck size={20} /> Pengiriman</h2><p>Pilih kecepatan pengiriman buku.</p></div>
-            </div>
-            <Pick
-              label="Metode pengiriman"
-              value={courier}
-              onChange={setCourier}
-              options={[
-                ["Reguler", "Reguler — Rp18.000"],
-                ["Ekspres", "Ekspres — Rp30.000"],
-              ]}
-            />
-            <p className="muted">
-              Gratis ongkir mulai Rp250.000. Pengiriman dikelola toko; belum
-              terhubung otomatis ke kurir.
-            </p>
-            </section>
-            <section className="checkout-form-section">
-            <div className="checkout-section-title">
-              <span>3</span>
-              <div><h2><Banknote size={20} /> Catatan pesanan</h2><p>COD dipilih. Pembayaran dilakukan saat buku diterima.</p></div>
-            </div>
-            <label>
-              Catatan (opsional)
-              <textarea
-                value={note}
-                maxLength={300}
-                onChange={(e) => setNote(e.target.value)}
+              <div className="checkout-section-title">
+                <span>1</span>
+                <div>
+                  <h2>
+                    <MapPin size={20} /> Alamat pengiriman
+                  </h2>
+                  <p>Pastikan penerima dan alamat sudah benar.</p>
+                </div>
+              </div>
+              <Pick
+                label="Pilih alamat"
+                value={chosen?.id || ""}
+                onChange={setAddress}
+                options={addresses.map((a) => [a.id, `${a.label} — ${a.name}`])}
               />
-            </label>
+              {chosen && (
+                <p className="checkout-address-preview">
+                  {chosen.name} · {chosen.phone}
+                  <br />
+                  {chosen.street}, {chosen.city}, {chosen.province}{" "}
+                  {chosen.postal}
+                </p>
+              )}
+              <Button variant="outline" onClick={() => setEditor(true)}>
+                Tambah alamat
+              </Button>
+            </section>
+            <section className="checkout-form-section">
+              <div className="checkout-section-title">
+                <span>2</span>
+                <div>
+                  <h2>
+                    <Truck size={20} /> Pengiriman
+                  </h2>
+                  <p>Pilih kecepatan pengiriman buku.</p>
+                </div>
+              </div>
+              <Pick
+                label="Metode pengiriman"
+                value={courier}
+                onChange={setCourier}
+                options={[
+                  ["Reguler", "Reguler — Rp18.000"],
+                  ["Ekspres", "Ekspres — Rp30.000"],
+                ]}
+              />
+              <p className="muted">
+                Gratis ongkir mulai Rp250.000 (dihitung setelah potongan voucher).
+                Nomor resi akan muncul di detail pesanan setelah dikirim.
+              </p>
+            </section>
+            <section className="checkout-form-section">
+              <div className="checkout-section-title">
+                <span>3</span>
+                <div>
+                  <h2>
+                    <Banknote size={20} /> Catatan pesanan
+                  </h2>
+                  <p>COD dipilih. Pembayaran dilakukan saat buku diterima.</p>
+                </div>
+              </div>
+              <label>
+                Catatan (opsional)
+                <textarea
+                  value={note}
+                  maxLength={300}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+              </label>
             </section>
           </fieldset>
         </div>
         <aside className="panel order-summary checkout-order-summary">
           <div className="checkout-summary-head">
-            <div><p className="eyebrow">Pesanan Anda</p><h2>Ringkasan</h2></div>
+            <div>
+              <p className="eyebrow">Pesanan Anda</p>
+              <h2>Ringkasan</h2>
+            </div>
             <span>{state.cart.reduce((sum, line) => sum + line.qty, 0)} buku</span>
           </div>
           <div className="checkout-summary-items">
             {state.cart.map((line) => {
               const book = books.find((item) => item.slug === line.slug);
               return (
-                <div className="checkout-summary-item" key={`${line.slug}-${line.format}`}>
+                <div
+                  className="checkout-summary-item"
+                  key={`${line.slug}-${line.format}`}
+                >
                   {book && <Cover book={book} />}
-                  <span><strong>{book?.title || line.slug}</strong><small>{line.qty} × {line.format}</small></span>
+                  <span>
+                    <strong>{book?.title || line.slug}</strong>
+                    <small>
+                      {line.qty} × {line.format}
+                    </small>
+                  </span>
                   <b>{money((book?.price || 0) * line.qty)}</b>
                 </div>
               );
             })}
           </div>
+          <div className="voucher-field">
+            <label htmlFor="cod-voucher-input">
+              <Tag size={15} /> Kode voucher
+            </label>
+            <div style={{ display: "flex", gap: 7 }}>
+              <Input
+                id="cod-voucher-input"
+                value={voucherInput}
+                onChange={(e) => setVoucherInput(e.target.value.toUpperCase())}
+                placeholder="Contoh: BACA10"
+                disabled={busy}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={applyVoucher}
+              >
+                Pakai
+              </Button>
+            </div>
+            {appliedCode && total.discount > 0 && (
+              <p className="small muted" style={{ marginTop: 8 }}>
+                Voucher <strong>{appliedCode}</strong> aktif (−{money(total.discount)}).{" "}
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => {
+                    setAppliedCode("");
+                    setVoucherInput("");
+                    setVoucherError("");
+                  }}
+                >
+                  Hapus
+                </button>
+              </p>
+            )}
+            {voucherError && (
+              <p className="form-error" role="alert" style={{ marginTop: 8 }}>
+                {voucherError}
+              </p>
+            )}
+          </div>
           <dl className="checkout-totals">
-            <div><dt>Subtotal</dt><dd>{money(total.subtotal)}</dd></div>
-            <div><dt>Pengiriman</dt><dd>{money(total.shipping)}</dd></div>
-            <div className="grand"><dt>Total</dt><dd>{money(total.total)}</dd></div>
+            <div>
+              <dt>Subtotal</dt>
+              <dd>{money(total.subtotal)}</dd>
+            </div>
+            {total.discount > 0 && (
+              <div>
+                <dt>Potongan voucher</dt>
+                <dd>−{money(total.discount)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Pengiriman</dt>
+              <dd>{total.shipping ? money(total.shipping) : "Gratis"}</dd>
+            </div>
+            <div className="grand">
+              <dt>Total</dt>
+              <dd>{money(total.total)}</dd>
+            </div>
           </dl>
           <label className="check-label checkout-agreement">
             <input
@@ -349,7 +540,9 @@ export function Checkout({testEnabled=false}:{testEnabled?:boolean}) {
           <Go href="/keranjang" outline className="wide">
             Kembali ke keranjang
           </Go>
-          <p className="checkout-assurance"><ShieldCheck size={15} /> Pesanan baru dibuat setelah tombol konfirmasi ditekan.</p>
+          <p className="checkout-assurance">
+            <ShieldCheck size={15} /> Pesanan baru dibuat setelah tombol konfirmasi ditekan.
+          </p>
         </aside>
       </div>
       <AddressEditor open={editor} onClose={() => setEditor(false)} />

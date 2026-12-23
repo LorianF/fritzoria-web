@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/select";
 import { Empty } from "@/components/ui/empty";
 import { useStore } from "./provider";
-import { money, ratingFor } from "@/lib/store/logic";
+import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
 import type { Book, Format } from "@/lib/store/types";
 export { Button, Input };
 export const nav = [
@@ -300,10 +300,22 @@ export function Card({
       <Button
         variant="outline"
         className="card-add"
-        disabled={ebook || book.preorder || !book.stock}
+        disabled={
+          (ebook && !isEbookPurchasable(book)) ||
+          book.preorder ||
+          (!ebook && !book.stock)
+        }
         onClick={() => add(book.slug, format)}
       >
-        {ebook ? "Pembelian e-book belum tersedia" : book.preorder ? "Preorder belum tersedia" : book.stock === 0 ? "Stok habis" : "Tambah ke keranjang"}
+        {ebook
+          ? isEbookPurchasable(book)
+            ? "Tambah e-book"
+            : "Pembelian e-book belum tersedia"
+          : book.preorder
+            ? "Preorder belum tersedia"
+            : book.stock === 0
+              ? "Stok habis"
+              : "Tambah ke keranjang"}
       </Button>
     </article>
   );
@@ -477,7 +489,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <ShieldCheck size={18} />
               <span>
                 Checkout aman
-                <small>COD asli atau Xendit Mode Tes</small>
+                <small>COD & Pembayaran Online Xendit</small>
               </span>
             </div>
           )}
@@ -534,7 +546,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </nav>}
       </header>
       {!isCheckout && showStoreNotice && <div className="demo-line">
-        COD asli atau 13 VA/e-wallet Xendit Mode Tes tanpa uang sungguhan. <Link href="/tentang">Pelajari</Link>
+        Gratis ongkir mulai Rp250.000 · Gunakan voucher aktif saat checkout. <Link href="/promo">Lihat promo</Link>
       </div>}
       <main id="main" tabIndex={-1}>
         {ready ? (

@@ -1,6 +1,7 @@
 import type { Book } from "@/lib/store/types";
 
 export type DatabaseBook = {
+  id?: string;
   slug: string;
   title: string;
   author: string;
@@ -27,6 +28,7 @@ export type DatabaseBook = {
 
 export function fromDatabaseBook(book: DatabaseBook): Book {
   return {
+    id: book.id,
     slug: book.slug,
     title: book.title,
     author: book.author.trim().replace(/\s+/g, " "),
@@ -44,6 +46,7 @@ export function fromDatabaseBook(book: DatabaseBook): Book {
     stock: book.stock,
     ebookPrice: book.ebook_price ?? undefined,
     readable: !!book.reader_path,
+    readerPath: book.reader_path || undefined,
     featured: book.featured,
     hidden: book.hidden,
     preorder: book.preorder,

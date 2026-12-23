@@ -1,0 +1,186 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chromium } from '@playwright/test';
+import { books, user } from './qa-fixtures.mjs';
+
+const base = 'http://127.0.0.1:5180';
+let server;
+let browser;
+let logs = '';
+
+before(async () => {
+  server = spawn(
+    process.execPath,
+    [
+      '--import',
+      './tests/live-server-fixture.mjs',
+      'node_modules/next/dist/bin/next',
+      'start',
+      '--hostname',
+      '127.0.0.1',
+      '--port',
+      '5180',
+    ],
+    {
+      env: {
+        ...process.env,
+        SUPABASE_SERVICE_ROLE_KEY: 'fixture-service',
+        XENDIT_LIVE_ENABLED: 'true',
+        XENDIT_LIVE_SECRET_KEY: 'xnd_production_fixture',
+        XENDIT_LIVE_WEBHOOK_TOKEN: 'fixture-live-webhook',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    },
+  );
+  server.stdout.on('data', (b) => { logs += b; });
+  server.stderr.on('data', (b) => { logs += b; });
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(base)).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.equal(server.exitCode, null, logs);
+  browser = await chromium.launch({ channel: 'msedge', headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order, and fits mobile/tablet/desktop', async () => {
+  const c = await browser.newContext();
+  const sampleBook = books[0];
+  const addr = {
+    id: '00000000-0000-4000-8000-000000000003',
+    user_id: user.id,
+    label: 'Rumah',
+    recipient_name: 'Buyer Live',
+    phone: '081234567890',
+    city: 'Jakarta',
+    province: 'DKI Jakarta',
+    postal_code: '12345',
+    street: 'Jalan Uji Live No 10',
+    is_primary: true,
+  };
+
+  await c.route('**/*', async (route) => {
+    const u = new URL(route.request().url());
+    if (u.origin === base) return route.continue();
+    if (!u.pathname.startsWith('/rest/v1/') && !u.pathname.startsWith('/auth/v1/')) {
+      return route.abort();
+    }
+    if (u.pathname.endsWith('/user')) return route.fulfill({ json: user });
+    if (u.pathname.endsWith('/profiles')) {
+      return route.fulfill({ json: { ...user, name: 'Buyer Live', phone: '', role: 'customer' } });
+    }
+    if (u.pathname.endsWith('/books')) return route.fulfill({ json: books });
+    if (u.pathname.endsWith('/addresses')) return route.fulfill({ json: [addr] });
+    if (u.pathname.endsWith('/vouchers')) {
+      return route.fulfill({
+        json: [
+          {
+            id: 'v1',
+            code: 'BACA10',
+            percent: 10,
+            max_discount: 30000,
+            min_subtotal: 50000,
+            quota: null,
+            used_count: 0,
+            active: true,
+            description: 'Hemat 10%, maksimal Rp30.000.',
+            expires_at: null,
+          },
+        ],
+      });
+    }
+    if (u.pathname.endsWith('/store_settings')) {
+      return route.fulfill({ json: { value: 'Buku yang tepat, untuk setiap babak hidup.' } });
+    }
+    return route.fulfill({ json: [] });
+  });
+
+  await c.addInitScript(({ user, slug }) => {
+    const token = {
+      access_token: 'customer',
+      refresh_token: 'refresh',
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      expires_in: 3600,
+      token_type: 'bearer',
+      user,
+    };
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      if (/^sb-.*-auth-token$/.test(key)) return JSON.stringify(token);
+      return get.call(this, key);
+    };
+    localStorage.setItem('fritzoria-cart-v1', JSON.stringify([{ slug, format: 'fisik', qty: 1 }]));
+    localStorage.setItem(
+      'fritzoria-store-v2',
+      JSON.stringify({
+        version: 2,
+        profiles: [],
+        session: null,
+        cart: [{ slug, format: 'fisik', qty: 1 }],
+        wish: [],
+        addresses: [],
+        orders: [],
+        reviews: [],
+        overrides: {},
+        custom: [],
+        tickets: [],
+        vouchers: [],
+        banner: '',
+        seen: [],
+        progress: {},
+        bookmarks: {},
+        subscribed: [],
+      }),
+    );
+  }, { user, slug: sampleBook.slug });
+
+  const p = await c.newPage();
+  const consoleErrors = [];
+  p.on('pageerror', (err) => consoleErrors.push(err.message));
+
+  // Verify Promo page displays server-side vouchers cleanly
+  await p.goto(`${base}/promo`);
+  await p.getByText('BACA10').waitFor();
+  assert.ok((await p.getByRole('button', { name: 'Salin voucher' }).count()) >= 1);
+
+  // Verify Checkout shows Live Xendit option and responsive layout across viewports
+  await p.goto(`${base}/checkout`);
+  await p.getByRole('button', { name: /Pembayaran Online Xendit/ }).click();
+  await p.getByRole('heading', { name: 'Checkout — Pembayaran Online' }).waitFor();
+
+  for (const width of [375, 768, 1440]) {
+    await p.setViewportSize({ width, height: 900 });
+    const overflow = await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    assert.equal(overflow, false, `Horizontal overflow at width ${width}`);
+  }
+
+  // Apply voucher BACA10 and create live QRIS order
+  await p.locator('#live-voucher-input').fill('BACA10');
+  await p.getByRole('button', { name: 'Pakai', exact: true }).click();
+  await p.getByText(/Voucher BACA10 aktif/).waitFor();
+  await p.locator('.checkout-agreement input[type="checkbox"]').check();
+  await p.getByRole('button', { name: /^Bayar Rp/ }).click();
+
+  await p.getByRole('link', { name: 'Bayar sekarang via Xendit ↗' }).waitFor();
+  const payHref = await p.getByRole('link', { name: 'Bayar sekarang via Xendit ↗' }).getAttribute('href');
+  assert.match(payHref || '', /^https:\/\/checkout\.xendit\.co\/sessions\//);
+  assert.deepEqual(consoleErrors, []);
+
+  // Verify robots.txt and sitemap.xml respond cleanly
+  const robotsRes = await fetch(`${base}/robots.txt`);
+  assert.equal(robotsRes.status, 200);
+  assert.match(await robotsRes.text(), /Sitemap:/);
+  const sitemapRes = await fetch(`${base}/sitemap.xml`);
+  assert.equal(sitemapRes.status, 200);
+  assert.match(await sitemapRes.text(), /laut-bercerita/);
+
+  await c.close();
+});
