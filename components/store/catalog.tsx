@@ -68,8 +68,19 @@ export function Home() {
   const spotlight = live.find((b) => b.slug === "laut-bercerita") || live[0];
   const featuredPool = live.filter((b) => b.featured);
   const heroBooks = (featuredPool.length >= 3 ? featuredPool : live).slice(0, 3);
-  const curated = (featuredPool.length ? featuredPool : live).slice(0, 6);
-  const curatedSlugs = new Set(curated.map((b) => b.slug));
+  const heroSlugs = new Set(heroBooks.map((b) => b.slug));
+  const curatedCandidates = featuredPool.filter((b) => !heroSlugs.has(b.slug));
+  const curated = (
+    curatedCandidates.length >= 6
+      ? curatedCandidates
+      : [
+          ...curatedCandidates,
+          ...live.filter(
+            (b) => !heroSlugs.has(b.slug) && !curatedCandidates.includes(b),
+          ),
+        ]
+  ).slice(0, 6);
+  const curatedSlugs = new Set([...heroSlugs, ...curated.map((b) => b.slug)]);
   const newest = [...live]
     .sort((a, b) => b.added - a.added)
     .filter((b) => !curatedSlugs.has(b.slug))

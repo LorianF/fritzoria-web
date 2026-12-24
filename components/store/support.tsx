@@ -253,6 +253,8 @@ export function SupportWidget() {
     path.startsWith("/admin") ||
     path === "/kontak" ||
     path === "/bantuan" ||
+    path === "/keranjang" ||
+    path === "/checkout" ||
     path.startsWith("/baca/")
   )
     return null;

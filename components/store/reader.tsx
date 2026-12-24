@@ -457,7 +457,13 @@ export function Reader({ slug }: { slug: string }) {
                         part
                       ),
                     )
-                : p}
+                : p.split(/(_[^_\n]+_)/g).map((seg, j) =>
+                    seg.length > 2 && seg.startsWith("_") && seg.endsWith("_") ? (
+                      <em key={j}>{seg.slice(1, -1)}</em>
+                    ) : (
+                      seg
+                    ),
+                  )}
             </p>
           ))}
           <div className="reader-pager">

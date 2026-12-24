@@ -249,15 +249,17 @@ export function Cart() {
           {t.physical && (
             <div className={`free-ship-banner${shipGoal.qualified ? " qualified" : ""}`}>
               <p>
-                <Truck size={15} />{" "}
-                {shipGoal.qualified ? (
-                  <strong>Selamat! Pesananmu berhak GRATIS ONGKIR.</strong>
-                ) : (
-                  <>
-                    Tambah <strong>{money(shipGoal.remaining)}</strong> lagi untuk{" "}
-                    <strong>gratis ongkir</strong>.
-                  </>
-                )}
+                <Truck size={16} aria-hidden="true" />
+                <span>
+                  {shipGoal.qualified ? (
+                    <strong>Pesanan ini sudah memenuhi syarat gratis ongkir.</strong>
+                  ) : (
+                    <>
+                      Tambah <strong>{money(shipGoal.remaining)}</strong> lagi untuk{" "}
+                      <strong>gratis ongkir</strong>.
+                    </>
+                  )}
+                </span>
               </p>
               <Progress value={shipGoal.percent} aria-label="Progres gratis ongkir" />
             </div>
