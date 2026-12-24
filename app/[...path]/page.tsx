@@ -20,7 +20,7 @@ export async function generateMetadata({params}:Props):Promise<Metadata>{
   const book=path[0]==='buku'?await loadPublicBook(id):undefined;
   if(!valid(path)||(path[0]==='buku'&&!book))return {title:'Halaman tidak ditemukan | Fritzoria',robots:{index:false,follow:false}};
   if(['lupa-sandi','atur-ulang-sandi'].includes(path[0]))return {title:'Pemulihan akun | Fritzoria',robots:{index:false,follow:false}};
-  const title=book?`${book.title} — ${book.author}`:path[0]==='penulis'&&id?`${id} — Penulis`:pageTitles[path[0]]||'Fritzoria';
+  const title=book?`${book.title}, ${book.author}`:path[0]==='penulis'&&id?`Penulis: ${id}`:pageTitles[path[0]]||'Fritzoria';
   return {title:`${title} | Fritzoria`,description:book?.summary||'Jelajahi buku fisik dan e-book di Fritzoria.'};
 }
 

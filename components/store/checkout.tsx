@@ -102,7 +102,7 @@ export function Checkout({
       <div className="wrap">
         <PageHead
           title="Pesanan berhasil dibuat"
-          description={`${created} · COD — belum dibayar`}
+          description={`${created} · COD (belum dibayar)`}
         />
         <p>
           Bayar saat barang diterima. Membuat pesanan tidak memotong saldo Anda.
@@ -360,7 +360,7 @@ export function Checkout({
                 label="Pilih alamat"
                 value={chosen?.id || ""}
                 onChange={setAddress}
-                options={addresses.map((a) => [a.id, `${a.label} — ${a.name}`])}
+                options={addresses.map((a) => [a.id, `${a.label}: ${a.name}`])}
               />
               {chosen && (
                 <p className="checkout-address-preview">
@@ -389,8 +389,8 @@ export function Checkout({
                 value={courier}
                 onChange={setCourier}
                 options={[
-                  ["Reguler", "Reguler — Rp18.000"],
-                  ["Ekspres", "Ekspres — Rp30.000"],
+                  ["Reguler", "Reguler (Rp18.000)"],
+                  ["Ekspres", "Ekspres (Rp30.000)"],
                 ]}
               />
               <p className="muted">

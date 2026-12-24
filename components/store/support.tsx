@@ -211,8 +211,8 @@ function SupportDesk({ compact = false, admin = false }: { compact?: boolean; ad
   return (
     <div className="support-list-view">
       <div className="support-list-head">
-        <div><p className="eyebrow">{admin ? "INBOX CS" : "LAYANAN PELANGGAN"}</p><h3>{admin ? "Percakapan pelanggan" : "Ada yang bisa kami bantu?"}</h3></div>
-        {!admin && <Button onClick={() => setCreating(true)}><Plus size={16} /> Chat baru</Button>}
+        <div><h3>{admin ? "Percakapan pelanggan" : "Layanan pelanggan"}</h3></div>
+        {!admin && <Button onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" /> Chat baru</Button>}
       </div>
       {threads.length ? (
         <div className="support-thread-list">
@@ -241,18 +241,43 @@ function AccountScopedSupport(props: { compact?: boolean; admin?: boolean }) {
 export function SupportWidget() {
   const [open, setOpen] = useState(false);
   const path = usePathname();
-  if (path.startsWith("/admin") || path === "/kontak") return null;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+  if (
+    path.startsWith("/admin") ||
+    path === "/kontak" ||
+    path === "/bantuan" ||
+    path.startsWith("/baca/")
+  )
+    return null;
   return (
     <div className={`support-widget${open ? " open" : ""}`}>
       {open && (
         <section className="support-widget-panel" aria-label="Chat layanan pelanggan">
-          <header><span><Headphones size={19} /><strong>CS Fritzoria</strong></span><button aria-label="Tutup chat" onClick={() => setOpen(false)}><X size={19} /></button></header>
+          <header>
+            <span><strong>CS Fritzoria</strong></span>
+            <button type="button" aria-label="Tutup chat" onClick={() => setOpen(false)}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </header>
           <AccountScopedSupport compact />
         </section>
       )}
-      <button className="support-launcher" aria-label={open ? "Tutup chat CS" : "Buka chat CS"} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
-        {open ? <X size={21} /> : <MessageCircle size={21} />}
-        <span>{open ? "Tutup" : "Butuh bantuan?"}</span>
+      <button
+        type="button"
+        className="support-launcher"
+        aria-label={open ? "Tutup chat CS" : "Buka chat CS"}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? <X size={18} aria-hidden="true" /> : <MessageCircle size={18} aria-hidden="true" />}
+        <span>{open ? "Tutup" : "Chat CS"}</span>
       </button>
     </div>
   );

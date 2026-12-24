@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  ArrowRight,
   BookOpen,
   Bookmark,
   Heart,
@@ -15,10 +14,7 @@ import {
   SlidersHorizontal,
   Grid2X2,
   List,
-  ShieldCheck,
-  Headphones,
   ShoppingBag,
-  Tag,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -51,191 +47,160 @@ import {
   unit,
   isPaid,
   isEbookPurchasable,
-  isVoucherAvailable,
 } from "@/lib/store/logic";
 import type { Format } from "@/lib/store/types";
-import {
-  submitRemoteReview,
-  subscribeRemoteNewsletter,
-} from "@/lib/supabase/store-features";
+import { submitRemoteReview } from "@/lib/supabase/store-features";
+
+const HOME_CATEGORIES = [
+  "Novel Indonesia",
+  "Sastra",
+  "Pengembangan Diri",
+  "Komik & Manga",
+  "Anak",
+  "Bisnis",
+  "Teknologi",
+  "Agama",
+];
 
 export function Home() {
   const { books, state, update } = useStore();
   const live = books.filter((b) => !b.hidden);
-  const hero = live.find((b) => b.slug === "laut-bercerita") || live[0];
-  const featured = live.filter((b) => b.featured);
+  const spotlight = live.find((b) => b.slug === "laut-bercerita") || live[0];
+  const featuredPool = live.filter((b) => b.featured);
+  const heroBooks = (featuredPool.length >= 3 ? featuredPool : live).slice(0, 3);
+  const curated = (featuredPool.length ? featuredPool : live).slice(0, 6);
+  const curatedSlugs = new Set(curated.map((b) => b.slug));
+  const newest = [...live]
+    .sort((a, b) => b.added - a.added)
+    .filter((b) => !curatedSlugs.has(b.slug))
+    .slice(0, 6);
+  const shownSlugs = new Set([...curatedSlugs, ...newest.map((b) => b.slug)]);
+  const fiction = live
+    .filter(
+      (b) =>
+        /Novel|Sastra|Fiksi|Manga/.test(b.category) && !shownSlugs.has(b.slug),
+    )
+    .slice(0, 6);
   const recentlyViewed = state.seen
     .map((slug) => live.find((b) => b.slug === slug))
     .filter((b): b is (typeof live)[number] => Boolean(b))
     .slice(0, 6);
-  const activeVouchers = state.vouchers.filter((v) => isVoucherAvailable(v));
+
   return (
     <div className="wrap">
       <section className="home-hero">
         <div className="hero-copy">
-          <span className="eyebrow">RAK PILIHAN FRITZORIA</span>
           <h1>{state.banner}</h1>
           <p>
-            Dari cerita yang dekat dengan kita,
-            <br />
-            hingga gagasan yang membuka dunia.
+            Buku fisik dari penerbit Indonesia dan terjemahan, ditambah e-book
+            yang bisa langsung dibuka di reader.
           </p>
-          <Go href="/katalog">
-            Temukan bacaanmu <ArrowRight size={17} />
-          </Go>
-          <div className="hero-footnote">Buku Indonesia · Terjemahan · Digital</div>
+          <div className="button-row hero-actions">
+            <Go href="/katalog">Lihat katalog</Go>
+            <Go href="/baca/pride-and-prejudice" outline>
+              Baca klasik gratis
+            </Go>
+          </div>
         </div>
-        <div className="hero-books">
-          {live.slice(0, 3).map((b, i) => (
+        <div className="hero-shelf" aria-label="Buku pilihan">
+          {heroBooks.map((b) => (
             <Link
               href={`/buku/${b.slug}`}
               key={b.slug}
-              className={`hero-book hero-book-${i}`}
+              className="hero-book-item"
             >
-              <Cover book={b} />
+              <div className="hero-book-frame">
+                <Cover book={b} priority />
+              </div>
+              <strong className="hero-book-title">{b.title}</strong>
+              <span className="hero-book-author">{b.author}</span>
             </Link>
           ))}
         </div>
       </section>
-      <div className="trust-strip" aria-label="Keunggulan Fritzoria">
-        <div>
-          <Truck size={18} />
-          <span>
-            <strong>Gratis ongkir</strong>
-            <small>Belanja mulai Rp250.000</small>
-          </span>
-        </div>
-        <div>
-          <ShieldCheck size={18} />
-          <span>
-            <strong>Identitas terverifikasi</strong>
-            <small>Edisi & sumber katalog jelas</small>
-          </span>
-        </div>
-        <div>
-          <BookOpen size={18} />
-          <span>
-            <strong>Reader lintas perangkat</strong>
-            <small>Progres & bookmark tersinkron</small>
-          </span>
-        </div>
-        <div>
-          <Headphones size={18} />
-          <span>
-            <strong>Chat CS langsung</strong>
-            <small>Bantuan pesanan & retur cepat</small>
-          </span>
-        </div>
-      </div>
-      {activeVouchers.length > 0 && (
-        <section className="home-voucher-strip" aria-label="Voucher aktif">
-          <div className="home-voucher-copy">
-            <Tag size={17} />
-            <span>
-              <strong>Promo voucher aktif:</strong>{" "}
-              {activeVouchers
-                .slice(0, 2)
-                .map((v) => `${v.code} (−${v.percent}%)`)
-                .join(" · ")}
-            </span>
-          </div>
-          <Link href="/promo" className="text-link">
-            Lihat semua promo <ArrowRight size={15} />
-          </Link>
-        </section>
-      )}
-      <div className="category-strip">
-        {[
-          "Novel Indonesia",
-          "Sastra",
-          "Pengembangan Diri",
-          "Komik & Manga",
-          "Anak",
-          "Bisnis",
-          "Teknologi",
-          "Agama",
-        ].map((c, i) => (
+
+      <nav className="category-rail" aria-label="Kategori buku">
+        {HOME_CATEGORIES.map((c) => (
           <Link key={c} href={`/katalog?kategori=${encodeURIComponent(c)}`}>
-            <span className="category-number">0{i + 1}</span>
             {c}
-            <ArrowRight size={15} />
           </Link>
         ))}
-      </div>
+      </nav>
+
       <Collection
-        title="Untuk rak bukumu berikutnya"
-        subtitle="KURASI FRITZORIA"
-        books={featured.length ? featured : live}
+        title="Pilihan minggu ini"
+        books={curated}
         href="/katalog?koleksi=pilihan"
       />
-      <section className="editorial">
-        {hero && (
-          <Link className="editorial-cover" href={`/buku/${hero.slug}`}>
-            <Cover book={hero} />
+
+      {spotlight && (
+        <section className="spotlight-spread" aria-label={`Sorotan: ${spotlight.title}`}>
+          <Link className="spotlight-cover" href={`/buku/${spotlight.slug}`}>
+            <Cover book={spotlight} />
           </Link>
-        )}
-        <div>
-          <p className="eyebrow">LEBIH DEKAT DENGAN CERITA</p>
-          <h2>
-            Suara yang tinggal,
-            <br />
-            bahkan setelah halaman terakhir.
-          </h2>
-          <p>{hero?.summary}</p>
-          {hero && (
-            <Go href={`/buku/${hero.slug}`} outline>
-              Kenali {hero.title} <ArrowRight size={16} />
-            </Go>
-          )}
-        </div>
-        <div className="editorial-note">
-          <span>01 /</span>
-          <p>Pilihan sastra Indonesia</p>
-          <Link href="/katalog?kategori=Novel%20Indonesia">
-            Jelajahi koleksi <ArrowRight size={16} />
-          </Link>
-        </div>
-      </section>
+          <div className="spotlight-body">
+            <p className="spotlight-meta">
+              {spotlight.category} · {spotlight.author}
+            </p>
+            <h2>{spotlight.title}</h2>
+            <p className="spotlight-summary">{spotlight.summary}</p>
+            <div className="spotlight-foot">
+              <strong className="spotlight-price">{money(spotlight.price)}</strong>
+              <Go href={`/buku/${spotlight.slug}`} outline>
+                Lihat buku
+              </Go>
+            </div>
+          </div>
+        </section>
+      )}
+
       <Collection
-        title="Baru hadir di katalog"
-        subtitle="TEMUKAN YANG BERBEDA"
-        books={[...live].sort((a, b) => b.added - a.added)}
+        title="Baru masuk katalog"
+        books={newest.length ? newest : [...live].sort((a, b) => b.added - a.added)}
         href="/katalog?urut=baru"
       />
-      <section className="digital-banner">
-        <div>
-          <p className="eyebrow">FRITZORIA DIGITAL</p>
-          <h2>Satu rak. Selalu bersamamu.</h2>
+
+      <section className="reader-feature" aria-label="Bacaan digital">
+        <div className="reader-feature-main">
+          <h2>Baca langsung di browser</h2>
           <p>
-            Jelajahi e-book pilihan dan nikmati reader dengan progres baca
-            tersinkron di akun Anda.
+            Edisi lengkap <em>Pride and Prejudice</em> karya Jane Austen (61 bab)
+            tersedia gratis tanpa perlu mendaftar. Progres halaman, ukuran
+            huruf, tema kertas atau gelap, dan bookmark tersimpan otomatis.
           </p>
-          <Go href="/rak-digital">
-            Buka rak digital <ArrowRight size={16} />
-          </Go>
+          <div className="button-row">
+            <Go href="/baca/pride-and-prejudice">Baca Pride and Prejudice</Go>
+            <Link href="/rak-digital" className="text-link">
+              Buka rak digital
+            </Link>
+          </div>
         </div>
-        <div className="digital-facts">
-          <BookOpen size={32} />
-          <p>
-            Atur ukuran huruf
-            <br />
-            Simpan bookmark
-            <br />
-            Lanjutkan bacaan
-          </p>
-        </div>
+        <dl className="reader-feature-specs">
+          <div>
+            <dt>Gratis dibaca</dt>
+            <dd>Pride and Prejudice, teks penuh</dd>
+          </div>
+          <div>
+            <dt>Mode baca</dt>
+            <dd>Putih, kertas hangat, atau gelap</dd>
+          </div>
+          <div>
+            <dt>Sinkron akun</dt>
+            <dd>Halaman terakhir dan bookmark</dd>
+          </div>
+        </dl>
       </section>
+
       <Collection
-        title="Jelajah cerita dari berbagai dunia"
-        subtitle="FIKSI & SASTRA"
-        books={live.filter((b) => /Novel|Sastra|Fiksi|Manga/.test(b.category)).slice(6)}
-        href="/katalog"
+        title="Fiksi dan sastra"
+        books={fiction}
+        href="/katalog?kategori=Sastra"
       />
+
       {recentlyViewed.length > 0 && (
         <section className="collection" aria-label="Baru saja kamu lihat">
           <div className="section-head">
             <div>
-              <p className="eyebrow">LANJUTKAN MENJELAJAH</p>
               <h2>Baru saja kamu lihat</h2>
             </div>
             <button
@@ -249,70 +214,7 @@ export function Home() {
           <Grid books={recentlyViewed} />
         </section>
       )}
-      <Newsletter />
     </div>
-  );
-}
-
-function Newsletter() {
-  const { state, update } = useStore();
-  const [email, setEmail] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <section className="newsletter">
-      <div>
-        <h2>Catat minat bacaanmu.</h2>
-        <p>
-          Daftarkan email untuk kabar koleksi baru dan promo voucher Fritzoria.
-        </p>
-      </div>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          if (busy) return;
-          const v = email.trim().toLowerCase();
-          if (state.subscribed.includes(v)) {
-            toast.info("Email sudah terdaftar.");
-            return;
-          }
-          setBusy(true);
-          try {
-            const result = await subscribeRemoteNewsletter(v);
-            update((s) => ({
-              ...s,
-              subscribed: s.subscribed.includes(v)
-                ? s.subscribed
-                : [...s.subscribed, v],
-            }));
-            setEmail("");
-            toast.success(
-              result === "exists"
-                ? "Email sudah terdaftar di daftar kabar Fritzoria."
-                : "Email berhasil didaftarkan.",
-            );
-          } catch (err) {
-            toast.error(
-              err instanceof Error ? err.message : "Email belum dapat disimpan.",
-            );
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <Input
-          type="email"
-          required
-          aria-label="Email newsletter"
-          placeholder="Alamat email"
-          value={email}
-          disabled={busy}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <Button type="submit" disabled={busy}>
-          {busy ? "Menyimpan…" : "Simpan"} <ArrowRight size={15} />
-        </Button>
-      </form>
-    </section>
   );
 }
 
@@ -441,12 +343,11 @@ export function Catalog({
       <Crumbs items={[[wish ? "Wishlist" : "Katalog", ""]]} />
       <PageHead
         title={title}
-        eyebrow={author ? "KOLEKSI PENULIS" : "RAK FRITZORIA"}
-        description={`${list.length} judul · Harga dan ketersediaan diperiksa saat checkout`}
+        description={`${list.length} judul tersedia di katalog`}
       >
         {wish && list.length > 0 && (
           <Button onClick={moveAllWishlistToCart}>
-            <ShoppingBag size={16} /> Pindahkan semua ke keranjang
+            <ShoppingBag size={16} aria-hidden="true" /> Pindahkan semua ke keranjang
           </Button>
         )}
       </PageHead>
@@ -522,11 +423,6 @@ export function Catalog({
               />{" "}
               Ulasan pembaca ≥ 4 bintang
             </label>
-            <div className="filter-note">
-              <Bookmark size={22} />
-              <h4>Belum yakin memilih?</h4>
-              <p>Simpan buku ke wishlist dan kembali kapan saja.</p>
-            </div>
           </aside>
         )}
         <div>
@@ -747,14 +643,13 @@ export function Product({ slug }: { slug: string }) {
         ]}
       />
       <div className="product-layout">
-        <div>
+        <div className="product-media">
           <div className="product-cover">
-            <Cover book={b} />
+            <Cover book={b} priority />
           </div>
-          <p className="cover-caption">Sampul edisi pada sumber katalog</p>
           <Button
             variant="outline"
-            className="wide"
+            className="wide product-share"
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(window.location.href);
@@ -766,12 +661,12 @@ export function Product({ slug }: { slug: string }) {
               }
             }}
           >
-            <Share2 size={16} /> Bagikan buku
+            <Share2 size={16} aria-hidden="true" /> Bagikan buku
           </Button>
         </div>
         <div className="product-info">
           <Link
-            className="eyebrow"
+            className="product-cat-link"
             href={`/katalog?kategori=${encodeURIComponent(b.category)}`}
           >
             {b.category}
@@ -782,10 +677,9 @@ export function Product({ slug }: { slug: string }) {
             href={`/penulis/${encodeURIComponent(b.author)}`}
           >
             {b.author}
-            <ArrowRight size={15} />
           </Link>
           <div className="product-rating">
-            <Star size={17} />
+            <Star size={16} aria-hidden="true" />
             {r.count ? (
               <>
                 <strong>{r.rating.toFixed(1)}</strong>
@@ -794,11 +688,11 @@ export function Product({ slug }: { slug: string }) {
             ) : (
               <span>Belum ada ulasan</span>
             )}
-            <span className="dot-sep">·</span>
+            <span className="dot-sep" aria-hidden="true">·</span>
             <span>{b.language}</span>
           </div>
           <p className="product-summary">{b.summary}</p>
-          <label className="field-title">Pilih format</label>
+          <p className="field-title">Format edisi</p>
           <RadioGroup
             value={format}
             onValueChange={(v) => {
@@ -813,7 +707,7 @@ export function Product({ slug }: { slug: string }) {
                 <strong>Buku fisik</strong>
                 <small>{money(b.price)}</small>
               </span>
-              <BookOpen size={21} />
+              <BookOpen size={20} aria-hidden="true" />
             </label>
             {b.ebookPrice !== undefined && (
               <label className={format === "ebook" ? "chosen" : ""}>
@@ -822,7 +716,7 @@ export function Product({ slug }: { slug: string }) {
                   <strong>E-book</strong>
                   <small>{money(b.ebookPrice)}</small>
                 </span>
-                <Bookmark size={21} />
+                <Bookmark size={20} aria-hidden="true" />
               </label>
             )}
           </RadioGroup>
@@ -839,34 +733,31 @@ export function Product({ slug }: { slug: string }) {
             </p>
           )}
           <dl className="book-meta">
-            <div>
-              <dt>Penerbit</dt>
-              <dd>{b.publisher || "Lihat sumber katalog"}</dd>
-            </div>
-            <div>
-              <dt>ISBN edisi fisik</dt>
-              <dd>{b.isbn || "Belum terverifikasi"}</dd>
-            </div>
-            <div>
-              <dt>Halaman</dt>
-              <dd>{b.pages || "Belum terverifikasi"}</dd>
-            </div>
+            {b.publisher && (
+              <div>
+                <dt>Penerbit</dt>
+                <dd>{b.publisher}</dd>
+              </div>
+            )}
+            {b.isbn && (
+              <div>
+                <dt>ISBN</dt>
+                <dd>{b.isbn}</dd>
+              </div>
+            )}
+            {b.pages && (
+              <div>
+                <dt>Halaman</dt>
+                <dd>{b.pages}</dd>
+              </div>
+            )}
             <div>
               <dt>Bahasa</dt>
               <dd>{b.language}</dd>
             </div>
           </dl>
-          <Link
-            href={b.source}
-            target="_blank"
-            rel="noreferrer"
-            className="source-link"
-          >
-            Lihat sumber identitas buku ↗
-          </Link>
         </div>
         <aside className="purchase-box">
-          <p className="eyebrow">PILIHANMU</p>
           <h3>{format === "fisik" ? "Buku fisik" : "E-book"}</h3>
           <div className="product-price">{money(price)}</div>
           {format === "fisik" && b.originalPrice > b.price && (
@@ -880,12 +771,12 @@ export function Product({ slug }: { slug: string }) {
           <p className={`stock-line${format === "fisik" && b.stock > 0 && b.stock < 5 ? " stock-urgent" : ""}`}>
             {format === "ebook"
               ? ebookAllowed
-                ? "Tersedia · akses instan setelah pembayaran online"
+                ? "Tersedia, akses instan setelah pembayaran online"
                 : "Pembelian e-book belum tersedia"
               : b.stock > 0 && b.stock < 5
-                ? `Tersisa ${b.stock} buku — segera pesan sebelum habis`
+                ? `Tersisa ${b.stock} buku, segera pesan sebelum habis`
                 : b.stock
-                  ? `${b.stock} tersedia`
+                  ? `${b.stock} buku tersedia`
                   : "Stok habis"}
           </p>
           {format === "fisik" && (
@@ -985,7 +876,7 @@ export function Product({ slug }: { slug: string }) {
             ) : (
               <p className="muted">
                 {ebookAllowed
-                  ? "Tanpa ongkir — langsung muncul di Rak digital setelah pembayaran terkonfirmasi."
+                  ? "Tanpa ongkir, langsung muncul di Rak digital setelah pembayaran terkonfirmasi."
                   : "Pembelian e-book belum tersedia untuk judul ini. Baca klasik gratis di rak digital."}
               </p>
             )}
@@ -1002,11 +893,19 @@ export function Product({ slug }: { slug: string }) {
           <TabsContent value="sinopsis">
             <h2>Tentang {b.title}</h2>
             <p>{b.summary}</p>
-            <p className="muted">
-              Ringkasan editorial Fritzoria. Metadata mengikuti edisi pada
-              sumber; informasi yang belum dapat diverifikasi ditampilkan apa
-              adanya.
-            </p>
+            {b.source && (
+              <p className="muted small">
+                Referensi edisi:{" "}
+                <a
+                  href={b.source}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-link"
+                >
+                  Halaman penerbit / katalog
+                </a>
+              </p>
+            )}
           </TabsContent>
           <TabsContent value="ulasan">
             <h2>Catatan para pembaca</h2>
@@ -1090,11 +989,11 @@ export function Product({ slug }: { slug: string }) {
                   onChange={setRate}
                   label="Rating"
                   options={[
-                    ["5", "5 — Sangat suka"],
-                    ["4", "4 — Suka"],
-                    ["3", "3 — Cukup"],
-                    ["2", "2 — Kurang"],
-                    ["1", "1 — Tidak suka"],
+                    ["5", "5: Sangat suka"],
+                    ["4", "4: Suka"],
+                    ["3", "3: Cukup"],
+                    ["2", "2: Kurang"],
+                    ["1", "1: Tidak suka"],
                   ]}
                 />
                 <textarea
@@ -1160,10 +1059,7 @@ export function Authors() {
   return (
     <div className="wrap">
       <Crumbs items={[["Penulis", ""]]} />
-      <PageHead
-        title="Kenali penulis di rak kita"
-        eyebrow="DI BALIK SETIAP CERITA"
-      />
+      <PageHead title="Penulis di katalog" />
       <Input
         aria-label="Cari penulis"
         className="author-search"
@@ -1174,7 +1070,7 @@ export function Authors() {
       <div className="author-grid">
         {authors.map((a) => (
           <Link href={`/penulis/${encodeURIComponent(a)}`} key={a}>
-            <span className="initials">
+            <span className="initials" aria-hidden="true">
               {a
                 .split(" ")
                 .map((s) => s[0])
@@ -1183,10 +1079,8 @@ export function Authors() {
             </span>
             <h3>{a}</h3>
             <p>
-              {books.filter((b) => b.author === a && !b.hidden).length} judul di
-              katalog
+              {books.filter((b) => b.author === a && !b.hidden).length} judul
             </p>
-            <ArrowRight size={19} />
           </Link>
         ))}
       </div>

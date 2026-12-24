@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/accordion";
 import { useStore } from "./provider";
 import { Button, Go, Grid, PageHead, Crumbs } from "./shared";
-import { isVoucherAvailable } from "@/lib/store/logic";
+import { isVoucherAvailable, money } from "@/lib/store/logic";
 import { CustomerSupport } from "./support";
 
 const content: Record<
@@ -153,32 +153,28 @@ const content: Record<
 
 const faqs = [
   [
-    "Bagaimana memesan buku?",
-    "Pilih buku di katalog, masukkan keranjang, masuk ke akun, pilih alamat & voucher (jika ada), lalu selesaikan lewat COD atau pembayaran online Xendit.",
+    "Bagaimana cara memesan buku?",
+    "Pilih buku di katalog, masukkan ke keranjang, masuk ke akun, pilih alamat serta voucher bila ada, lalu selesaikan lewat COD atau pembayaran online Xendit.",
   ],
   [
-    "Apakah data saya tersinkron di perangkat lain?",
-    "Ya. Profil, alamat, wishlist, pesanan, ulasan, progres baca/bookmark reader, dan percakapan CS tersimpan di akun Supabase Anda.",
+    "Berapa ongkir dan kapan gratis ongkir berlaku?",
+    "Pengiriman reguler Rp18.000 dan ekspres Rp30.000. Ongkir otomatis gratis jika total belanja setelah diskon voucher mencapai minimal Rp250.000.",
   ],
   [
-    "Bagaimana memakai voucher?",
-    "Lihat kode voucher aktif di halaman Promo, lalu masukkan kode tersebut di kolom voucher pada halaman Checkout sebelum membuat pesanan.",
+    "Bagaimana cara memakai voucher?",
+    "Salin kode voucher aktif di halaman Promo atau klik chip voucher di halaman Checkout sebelum mengonfirmasi pesanan.",
   ],
   [
-    "Bagaimana melacak pengiriman pesanan?",
-    "Setelah admin mengirim pesanan, nama ekspedisi dan nomor resi akan tampil otomatis pada halaman Detail Pesanan Anda.",
+    "Bagaimana cara melacak pengiriman pesanan?",
+    "Buka menu Pesanan saya. Setelah paket dikirim, nama ekspedisi dan nomor resi tampil langsung di halaman detail pesanan dan bisa disalin.",
   ],
   [
-    "Bagaimana membatalkan atau mengajukan retur?",
-    "Batalkan melalui detail pesanan selama status masih Menunggu pembayaran. Untuk retur, gunakan tombol Ajukan pengembalian pada pesanan berstatus Selesai.",
+    "Bagaimana syarat pembatalan dan retur?",
+    "Pesanan bisa dibatalkan selama status masih Menunggu pembayaran (stok kembali otomatis). Retur diajukan dari detail pesanan berstatus Selesai dengan alasan 10 sampai 1.000 karakter.",
   ],
   [
-    "Apakah semua e-book bisa dibeli?",
-    "Hanya e-book yang sudah memiliki naskah digital berizin di server yang dapat dibeli. Pride and Prejudice tetap tersedia gratis untuk semua pembaca.",
-  ],
-  [
-    "Apakah semua buku memiliki ISBN dan informasi halaman?",
-    "Tidak semua sumber menyediakan metadata lengkap. Lihat keterangan dan tautan sumber pada halaman detail buku.",
+    "E-book apa saja yang bisa langsung dibaca?",
+    "Pride and Prejudice (61 bab) tersedia gratis untuk semua pembaca. E-book berbayar hanya dibuka untuk judul yang sudah memiliki naskah berizin di server.",
   ],
 ];
 
@@ -229,15 +225,14 @@ export function Help() {
       <Crumbs items={[["Bantuan", ""]]} />
       <section className="help-hero">
         <div>
-          <p className="eyebrow">PUSAT BANTUAN</p>
-          <h1>Ada yang ingin ditanyakan?</h1>
+          <h1>Pusat bantuan</h1>
           <p>
-            Temukan jawaban cepat atau lanjutkan langsung ke percakapan bersama
-            CS Fritzoria.
+            Cari jawaban soal pesanan, ongkir, voucher, atau langsung mulai chat
+            dengan tim CS Fritzoria.
           </p>
           <div className="help-links">
             <Go href="/kontak">
-              Chat dengan CS <MessageSquare size={16} />
+              <MessageSquare size={16} aria-hidden="true" /> Chat dengan CS
             </Go>
             <Go href="/pengiriman" outline>
               Informasi pengiriman
@@ -247,27 +242,26 @@ export function Help() {
         <div className="help-quick-grid">
           <Link href="/pesanan">
             <strong>Pesanan</strong>
-            <span>Lacak resi, status, dan kelola pembatalan</span>
+            <span>Lacak resi, status, dan pembatalan</span>
           </Link>
           <Link href="/pembayaran">
             <strong>Pembayaran</strong>
-            <span>COD dan Xendit (QRIS, VA, E-wallet)</span>
+            <span>COD dan Xendit (QRIS, VA, e-wallet)</span>
           </Link>
           <Link href="/pengembalian">
             <strong>Retur</strong>
-            <span>Syarat dan proses pengembalian</span>
+            <span>Syarat dan alur pengembalian</span>
           </Link>
           <Link href="/kontak">
             <strong>Komplain</strong>
-            <span>Sampaikan kendala kepada CS</span>
+            <span>Hubungi CS melalui chat akun</span>
           </Link>
         </div>
       </section>
       <section className="help-faq">
         <div>
-          <p className="eyebrow">JAWABAN CEPAT</p>
-          <h2>Yang sering ditanyakan</h2>
-          <p>Informasi singkat mengenai belanja dan akun Fritzoria.</p>
+          <h2>Pertanyaan yang sering diajukan</h2>
+          <p>Jawaban singkat tentang pemesanan, pengiriman, dan e-book.</p>
         </div>
         <Accordion type="single" collapsible>
           {faqs.map(([q, a], i) => (
@@ -293,18 +287,16 @@ export function Contact() {
       />
       <section className="support-page-intro">
         <div>
-          <p className="eyebrow">LAYANAN PELANGGAN</p>
           <h1>Hubungi CS Fritzoria</h1>
           <p>
             Tanyakan produk, status pesanan, pembayaran, pengiriman, atau
-            sampaikan komplain. Riwayat percakapan tersimpan di akun Anda dan
-            dapat dibalas melalui Studio admin.
+            sampaikan komplain. Riwayat percakapan tersimpan di akun Anda.
           </p>
         </div>
         <div className="support-promise">
-          <MessageSquare size={23} />
+          <MessageSquare size={21} aria-hidden="true" />
           <strong>Percakapan tersimpan</strong>
-          <span>Anda dapat kembali kapan saja untuk membaca balasan.</span>
+          <span>Buka kembali halaman ini kapan saja untuk membaca balasan.</span>
         </div>
       </section>
       <CustomerSupport />
@@ -320,20 +312,25 @@ export function Promos() {
       <Crumbs items={[["Promo", ""]]} />
       <PageHead
         title="Harga pilihan hari ini"
-        eyebrow="PROMO FRITZORIA"
-        description="Gunakan kode voucher aktif saat checkout (COD maupun Xendit Online) atau nikmati harga promo katalog."
+        description="Gunakan kode voucher aktif saat checkout atau pilih buku dengan harga promo."
       />
       {activeVouchers.length > 0 && (
-        <section className="panel" aria-label="Voucher aktif">
+        <section className="promo-vouchers" aria-label="Voucher aktif">
           <h2>
-            <Tag size={20} /> Voucher tersedia
+            <Tag size={18} aria-hidden="true" /> Voucher aktif
           </h2>
-          <div className="voucher-list">
+          <div className="voucher-list promo-voucher-grid">
             {activeVouchers.map((v) => (
-              <div className="voucher-admin" key={v.code}>
+              <div className="voucher-admin promo-voucher-tile" key={v.code}>
                 <div>
-                  <strong>{v.code}</strong>
+                  <div className="promo-voucher-head">
+                    <strong>{v.code}</strong>
+                    <span className="small-tag">Diskon {v.percent}%</span>
+                  </div>
                   <p>{v.description}</p>
+                  <small className="muted">
+                    Min. belanja {money(v.min)} · Maks. potongan {money(v.max)}
+                  </small>
                 </div>
                 <Button
                   variant="outline"
@@ -371,15 +368,8 @@ export function Sources() {
       <Crumbs items={[["Sumber katalog", ""]]} />
       <PageHead
         title="Sumber & identitas buku"
-        eyebrow="KATALOG YANG DAPAT DITELUSURI"
-        description={`Katalog saat ini: ${visibleBooks.length} buku. Metadata mengacu pada sumber; harga dan stok dikelola toko.`}
+        description={`Katalog saat ini memuat ${visibleBooks.length} judul. Metadata mengacu pada sumber penerbit; harga dan stok dikelola toko.`}
       />
-      <p className="notice">
-        Halaman sumber Cantik Itu Luka memuat detail edisi yang tidak seragam
-        dengan sampul. ISBN dan jumlah halamannya sengaja tidak ditampilkan
-        sampai edisi dipastikan. Metadata yang tidak tersedia di sumber tidak
-        diisi dengan angka rekaan.
-      </p>
       <div className="source-list">
         {visibleBooks.map((b) => (
           <div key={b.slug}>
@@ -387,9 +377,9 @@ export function Sources() {
               <strong>{b.title}</strong>
               <small>{b.author}</small>
             </Link>
-            <span>{b.isbn || "ISBN belum terverifikasi"}</span>
+            <span>{b.isbn || "-"}</span>
             <a href={b.source} target="_blank" rel="noreferrer">
-              Sumber buku ↗
+              Sumber buku
             </a>
           </div>
         ))}
@@ -402,7 +392,7 @@ export function Sources() {
           target="_blank"
           rel="noreferrer"
         >
-          Pride and Prejudice — Project Gutenberg
+          Pride and Prejudice (Project Gutenberg)
         </a>
         . File unduhan menyertakan teks sumber dan lisensinya.
       </p>

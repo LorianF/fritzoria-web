@@ -9,11 +9,9 @@ import {
   ShoppingBag,
   UserRound,
   Menu,
-  ArrowRight,
   ChevronRight,
   BookOpen,
   Star,
-  Truck,
   ShieldCheck,
   Check,
 } from "lucide-react";
@@ -42,11 +40,12 @@ import type { Book, Format } from "@/lib/store/types";
 export { Button, Input };
 export const nav = [
   ["Katalog", "/katalog"],
-  ["Pilihan Fritzoria", "/katalog?koleksi=pilihan"],
-  ["Baru di katalog", "/katalog?urut=baru"],
+  ["Pilihan", "/katalog?koleksi=pilihan"],
+  ["Baru", "/katalog?urut=baru"],
   ["E-book", "/katalog?format=ebook"],
   ["Preorder", "/katalog?koleksi=preorder"],
   ["Promo", "/promo"],
+  ["Rak digital", "/rak-digital"],
 ];
 export function Pick({
   value,
@@ -99,7 +98,7 @@ export function Blank({
   title,
   text,
   href = "/katalog",
-  cta = "Jelajahi buku",
+  cta = "Lihat katalog",
   pageTitle = false,
 }: {
   title: string;
@@ -111,14 +110,9 @@ export function Blank({
   const Heading = pageTitle ? "h1" : "h2";
   return (
     <Empty className="blank">
-      <div className="blank-mark"><BookOpen size={30} /></div>
-      <span className="eyebrow">FRITZORIA</span>
       <Heading>{title}</Heading>
       <p>{text}</p>
-      <Go href={href}>
-        {cta}
-        <ArrowRight size={16} />
-      </Go>
+      <Go href={href}>{cta}</Go>
     </Empty>
   );
 }
@@ -195,20 +189,23 @@ export function Crumbs({ items }: { items: [string, string][] }) {
 export function Cover({
   book,
   className = "",
+  priority = false,
 }: {
   book: { title: string; cover: string };
   className?: string;
+  priority?: boolean;
 }) {
   const [fail, setFail] = useState(false);
   return fail ? (
     <div className={`cover-fallback ${className}`}>
-      <BookOpen />
+      <BookOpen aria-hidden="true" />
       <span>Sampul {book.title} tidak dapat dimuat</span>
-      <button onClick={() => setFail(false)}>Coba lagi</button>
+      <button type="button" onClick={() => setFail(false)}>Coba lagi</button>
     </div>
   ) : (
     <Image
-      loading="lazy"
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
       src={book.cover}
       alt={`Sampul ${book.title}`}
       width={300}
@@ -239,30 +236,28 @@ export function Card({
     !ebook && book.originalPrice > book.price
       ? Math.round((1 - book.price / book.originalPrice) * 100)
       : 0;
+  const saved = state.wish.includes(book.slug);
   return (
     <article className="book-card">
       <div className="cover-surface">
         <Link href={`/buku/${book.slug}`} className="cover-link">
           <Cover book={book} />
         </Link>
-        {discount > 0 && <span className="discount">−{discount}%</span>}
+        {discount > 0 && <span className="discount">-{discount}%</span>}
         <button
-          className={`save-book ${state.wish.includes(book.slug) ? "saved" : ""}`}
-          aria-label={`${state.wish.includes(book.slug) ? "Hapus" : "Simpan"} ${book.title} ${state.wish.includes(book.slug) ? "dari" : "ke"} wishlist`}
+          type="button"
+          className={`save-book ${saved ? "saved" : ""}`}
+          aria-label={`${saved ? "Hapus" : "Simpan"} ${book.title} ${saved ? "dari" : "ke"} wishlist`}
+          aria-pressed={saved}
           onClick={() => wish(book.slug)}
         >
           <Heart
-            size={17}
-            fill={state.wish.includes(book.slug) ? "currentColor" : "none"}
+            size={16}
+            aria-hidden="true"
+            fill={saved ? "currentColor" : "none"}
           />
         </button>
       </div>
-      <Link
-        className="category-label"
-        href={`/katalog?kategori=${encodeURIComponent(book.category)}`}
-      >
-        {book.category}
-      </Link>
       <Link className="book-title" href={`/buku/${book.slug}`}>
         {book.title}
       </Link>
@@ -272,31 +267,24 @@ export function Card({
       >
         {book.author}
       </Link>
-      <div className="book-rating">
-        {r.count ? (
-          <>
-            <Star size={13} fill="currentColor" />
-            {r.rating.toFixed(1)} <span>({r.count} ulasan)</span>
-          </>
-        ) : (
-          <span>
-            {book.language} ·{" "}
-            {book.ebookPrice !== undefined ? "Fisik & e-book" : "Buku fisik"}
-          </span>
+      {r.count > 0 && (
+        <div className="book-rating">
+          <Star size={13} aria-hidden="true" fill="currentColor" />
+          <span>{r.rating.toFixed(1)} ({r.count})</span>
+        </div>
+      )}
+      <div className="price-row">
+        <span className="price">{money(price)}</span>
+        {discount > 0 && (
+          <s className="old-price">{money(book.originalPrice)}</s>
         )}
       </div>
-      <div className="price">{money(price)}</div>
-      <div className="old-price">
-        {ebook
-          ? "Harga e-book"
-          : discount > 0
-            ? money(book.originalPrice)
-            : book.stock === 0
-              ? "Stok habis"
-              : book.preorder
-                ? "Preorder"
-                : "Harga buku fisik"}
-      </div>
+      {!ebook && book.stock === 0 && (
+        <p className="card-state">Stok habis</p>
+      )}
+      {book.preorder && (
+        <p className="card-state">Preorder</p>
+      )}
       <Button
         variant="outline"
         className="card-add"
@@ -310,9 +298,9 @@ export function Card({
         {ebook
           ? isEbookPurchasable(book)
             ? "Tambah e-book"
-            : "Pembelian e-book belum tersedia"
+            : "E-book belum tersedia"
           : book.preorder
-            ? "Preorder belum tersedia"
+            ? "Preorder belum dibuka"
             : book.stock === 0
               ? "Stok habis"
               : "Tambah ke keranjang"}
@@ -336,19 +324,20 @@ export function Collection({
   href,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   books: Book[];
   href: string;
 }) {
+  if (!books.length) return null;
   return (
     <section className="collection">
       <div className="section-head">
         <div>
-          <p className="eyebrow">{subtitle}</p>
           <h2>{title}</h2>
+          {subtitle && <p className="section-sub">{subtitle}</p>}
         </div>
-        <Link href={href}>
-          Lihat semua <ArrowRight size={16} />
+        <Link href={href} className="text-link">
+          Lihat semua
         </Link>
       </div>
       <Grid books={books.slice(0, 6)} />
@@ -360,7 +349,6 @@ export function Shell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const isCheckout = path === "/checkout";
-  const showStoreNotice = path === "/" || path.startsWith("/katalog") || path.startsWith("/buku/") || path === "/keranjang";
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -406,37 +394,30 @@ export function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Langsung ke konten
       </a>
-      {!isCheckout && <div className="utility">
-        <div className="wrap">
-          <span>
-            <BookOpen size={14} /> Fritzoria · Buku fisik & digital
-          </span>
-          <Link href="/bantuan">
-            Pusat bantuan <ArrowRight size={13} />
-          </Link>
-        </div>
-      </div>}
       <header className={`site-header${isCheckout ? " checkout-header" : ""}`}>
         <div className="wrap main-header">
           {!isCheckout && <Sheet>
             <SheetTrigger asChild>
               <button
-                className="mobile-menu icon-button"
-                aria-label="Buka menu"
+                type="button"
+                className="mobile-menu"
+                aria-label="Buka menu navigasi"
               >
-                <Menu />
+                <Menu size={18} aria-hidden="true" />
+                <span>Menu</span>
               </button>
             </SheetTrigger>
             <SheetContent side="left">
               <SheetHeader>
                 <SheetTitle>Fritzoria</SheetTitle>
                 <SheetDescription>
-                  Jelajahi rak buku dan akunmu.
+                  Navigasi rak buku dan akun.
                 </SheetDescription>
               </SheetHeader>
               <div className="mobile-links">
                 {[
                   ...nav,
+                  ["Pesanan saya", "/pesanan"],
                   ["Wishlist", "/wishlist"],
                   ["Akun saya", "/akun"],
                   ["Bantuan", "/bantuan"],
@@ -444,7 +425,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <SheetClose asChild key={href}>
                     <Link href={href}>
                       {label}
-                      <ChevronRight size={16} />
+                      <ChevronRight size={16} aria-hidden="true" />
                     </Link>
                   </SheetClose>
                 ))}
@@ -452,7 +433,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <SheetClose asChild>
                     <Link href="/admin">
                       Studio admin
-                      <ChevronRight size={16} />
+                      <ChevronRight size={16} aria-hidden="true" />
                     </Link>
                   </SheetClose>
                 )}
@@ -460,10 +441,8 @@ export function Shell({ children }: { children: ReactNode }) {
             </SheetContent>
           </Sheet>}
           <Link href="/" className="brand">
-            <span className="brand-mark">f.</span>
-            <span>
-              Fritzoria<span className="brand-caption">BOOKSTORE</span>
-            </span>
+            <span className="brand-mark" aria-hidden="true">f.</span>
+            <span>Fritzoria</span>
           </Link>
           {!isCheckout && <div className="search-wrap">
             <form
@@ -474,18 +453,18 @@ export function Shell({ children }: { children: ReactNode }) {
                 router.push(`/katalog?q=${encodeURIComponent(q.trim())}`);
               }}
             >
-              <Search size={19} />
+              <Search size={17} aria-hidden="true" className="search-icon" />
               <input
                 ref={searchInputRef}
                 aria-label="Cari judul, penulis, atau ISBN"
-                placeholder="Cari judul, penulis, atau ISBN (tekan /)"
+                placeholder="Cari judul, penulis, atau ISBN"
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setTimeout(() => setFocused(false), 150)}
               />
-              <button aria-label="Cari buku">
-                <ArrowRight size={18} />
+              <button type="submit" className="search-submit">
+                Cari
               </button>
             </form>
             {focused && (matches.length > 0 || (q.trim().length === 0 && recentViewed.length > 0)) && (
@@ -510,8 +489,9 @@ export function Shell({ children }: { children: ReactNode }) {
                   <Link
                     href={`/katalog?q=${encodeURIComponent(q)}`}
                     onClick={() => setFocused(false)}
+                    className="search-all-link"
                   >
-                    Lihat seluruh hasil <ArrowRight size={16} />
+                    Lihat semua hasil untuk &ldquo;{q.trim()}&rdquo;
                   </Link>
                 )}
               </div>
@@ -519,10 +499,10 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>}
           {isCheckout && (
             <div className="checkout-header-note">
-              <ShieldCheck size={18} />
+              <ShieldCheck size={18} aria-hidden="true" />
               <span>
                 Checkout aman
-                <small>COD & Pembayaran Online Xendit</small>
+                <small>COD dan pembayaran online Xendit</small>
               </span>
             </div>
           )}
@@ -532,23 +512,19 @@ export function Shell({ children }: { children: ReactNode }) {
               className="icon-button"
               aria-label="Wishlist"
             >
-              <Heart />
+              <Heart aria-hidden="true" />
               <span className="count">{state.wish.length || ""}</span>
             </Link>
             <Link href={profile ? "/akun" : "/masuk?next=/akun"} className="account-button" aria-label={profile ? "Akun saya" : "Masuk atau daftar"}>
-              <UserRound />
+              <UserRound aria-hidden="true" />
               <span>
                 {profile ? profile.name.split(" ")[0] : "Masuk"}
-                <small>{profile ? "Akun saya" : "Daftar & masuk"}</small>
               </span>
             </Link>
             {isAdmin && (
               <Link href="/admin" className="account-button" aria-label="Studio admin">
-                <ShieldCheck />
-                <span>
-                  Studio
-                  <small>Kelola toko</small>
-                </span>
+                <ShieldCheck aria-hidden="true" />
+                <span>Studio</span>
               </Link>
             )}
             <Link
@@ -556,7 +532,7 @@ export function Shell({ children }: { children: ReactNode }) {
               className="icon-button"
               aria-label="Keranjang"
             >
-              <ShoppingBag />
+              <ShoppingBag aria-hidden="true" />
               <span className="count">
                 {state.cart.reduce((n, l) => n + l.qty, 0) || ""}
               </span>
@@ -574,13 +550,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </Link>
           ))}
           <Link className="track" href="/pesanan">
-            <Truck size={16} /> Lacak pesanan
+            Lacak pesanan
           </Link>
+          <Link href="/bantuan">Bantuan</Link>
         </nav>}
       </header>
-      {!isCheckout && showStoreNotice && <div className="demo-line">
-        Gratis ongkir mulai Rp250.000 · Gunakan voucher aktif saat checkout. <Link href="/promo">Lihat promo</Link>
-      </div>}
       <main id="main" tabIndex={-1}>
         {ready ? (
           children
@@ -590,35 +564,28 @@ export function Shell({ children }: { children: ReactNode }) {
       </main>
       <footer>
         <div className="wrap footer-top">
-          <div>
+          <div className="footer-brand">
             <Link href="/" className="brand">
-              <span className="brand-mark">f.</span>
+              <span className="brand-mark" aria-hidden="true">f.</span>
               <span>Fritzoria</span>
             </Link>
-            <p>
-              Buku untuk dibaca.
-              <br />
-              Cerita untuk dibawa pulang.
-            </p>
+            <p>Toko buku fisik dan bacaan digital dengan pengiriman ke seluruh Indonesia.</p>
           </div>
           {[
             [
-              "Jelajahi",
-              ["Seluruh buku", "/katalog"],
+              "Belanja",
+              ["Semua buku", "/katalog"],
               ["E-book", "/katalog?format=ebook"],
               ["Penulis", "/penulis"],
-              ["Promo", "/promo"],
-            ],
-            [
-              "Layanan pembaca",
-              ["Pesanan saya", "/pesanan"],
+              ["Promo & voucher", "/promo"],
               ["Rak digital", "/rak-digital"],
-              ["Pengiriman", "/pengiriman"],
-              ["Pengembalian", "/pengembalian"],
             ],
             [
-              "Tentang kami",
-              ["Fritzoria", "/tentang"],
+              "Layanan",
+              ["Pesanan saya", "/pesanan"],
+              ["Pengiriman", "/pengiriman"],
+              ["Pembayaran", "/pembayaran"],
+              ["Pengembalian", "/pengembalian"],
               ["Pusat bantuan", "/bantuan"],
               ["Chat CS", "/kontak"],
             ],
@@ -636,10 +603,11 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="wrap footer-bottom">
           <span>© {new Date().getFullYear()} Fritzoria</span>
           <div>
-            <a href="https://www.instagram.com/pramzjr/" target="_blank" rel="noreferrer" className="footer-social" aria-label="Instagram Pramzjr"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg> Instagram</a>
+            <a href="https://www.instagram.com/pramzjr/" target="_blank" rel="noreferrer" className="footer-social" aria-label="Instagram Fritzoria">Instagram</a>
+            <Link href="/tentang">Tentang</Link>
             <Link href="/sumber">Sumber katalog</Link>
             <Link href="/privasi">Privasi</Link>
-            <Link href="/syarat">Syarat penggunaan</Link>
+            <Link href="/syarat">Syarat</Link>
           </div>
         </div>
       </footer>

@@ -37,24 +37,24 @@ export function AdminSalesChart({ orders }: { orders: Order[] }) {
         <div className="admin-chart-box" role="img" aria-label="Grafik tren pesanan 14 hari terakhir">
           <ResponsiveContainer width="100%" height={230}>
             <BarChart data={series} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e4ebf0" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#DDD5C7" vertical={false} />
               <XAxis
                 dataKey="label"
-                tick={{ fontSize: 11, fill: "#617385" }}
-                axisLine={{ stroke: "#dce5ed" }}
+                tick={{ fontSize: 11, fill: "#57534E" }}
+                axisLine={{ stroke: "#DDD5C7" }}
                 tickLine={false}
               />
               <YAxis
                 allowDecimals={false}
-                tick={{ fontSize: 11, fill: "#617385" }}
+                tick={{ fontSize: 11, fill: "#57534E" }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
                 contentStyle={{
-                  background: "#fff",
-                  border: "1px solid #cbd8e2",
-                  borderRadius: 6,
+                  background: "#FFFFFF",
+                  border: "1px solid #DDD5C7",
+                  borderRadius: 4,
                   fontSize: 12,
                 }}
                 formatter={(value, name) => {
@@ -64,7 +64,7 @@ export function AdminSalesChart({ orders }: { orders: Order[] }) {
                     : [`${num} pesanan`, "Jumlah pesanan"];
                 }}
               />
-              <Bar dataKey="orders" name="orders" fill="#102a43" radius={[4, 4, 0, 0]} maxBarSize={28} />
+              <Bar dataKey="orders" name="orders" fill="#1B4332" radius={[3, 3, 0, 0]} maxBarSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </div>

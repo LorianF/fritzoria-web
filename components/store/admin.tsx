@@ -302,7 +302,7 @@ export function Admin({ section = "" }: { section?: string }) {
                   <span>Pendapatan terkonfirmasi (Xendit & COD), di luar retur</span>
                 </div>
                 <div>
-                  <strong>{ordersReady && !ordersError ? state.orders.length : "—"}</strong>
+                  <strong>{ordersReady && !ordersError ? state.orders.length : "-"}</strong>
                   <span>Pesanan akun pelanggan</span>
                 </div>
                 <div>
@@ -310,7 +310,7 @@ export function Admin({ section = "" }: { section?: string }) {
                   <span>Buku aktif</span>
                 </div>
                 <div>
-                  <strong>{customersReady && !customersError ? customers.length : "—"}</strong>
+                  <strong>{customersReady && !customersError ? customers.length : "-"}</strong>
                   <span>Akun terdaftar</span>
                 </div>
               </div>
@@ -1481,7 +1481,7 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
             {isEbook && (
               <div className="span-two">
                 <label>
-                  Naskah e-book privat (.txt, maks. 10 MB — hanya milik sendiri
+                  Naskah e-book privat (.txt, maks. 10 MB, hanya milik sendiri
                   atau domain publik)
                   <Input
                     type="file"

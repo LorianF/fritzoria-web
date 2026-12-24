@@ -73,7 +73,7 @@ export function CodOrder({ order: o }: { order: Order }) {
         </p>
         {o.lines.map((l) => (
           <p key={`${l.slug}-${l.format}`}>
-            {l.qty} × {l.title} — {money(l.price * l.qty)}
+            {l.qty} × {l.title}: {money(l.price * l.qty)}
           </p>
         ))}
         <p>

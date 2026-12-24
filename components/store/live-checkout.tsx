@@ -324,7 +324,7 @@ export function LiveCheckout({
   return (
     <div className="wrap checkout-page">
       <PageHead
-        title="Checkout — Pembayaran Online"
+        title="Checkout Pembayaran Online"
         description="QRIS, Virtual Account & E-wallet via Xendit · Biaya admin Rp0 (ditanggung toko)"
       />
       <CheckoutProgress current={3} />
@@ -346,7 +346,7 @@ export function LiveCheckout({
                   label="Pilih alamat"
                   value={chosenAddress?.id || ""}
                   onChange={setAddress}
-                  options={addresses.map((a) => [a.id, `${a.label} — ${a.name}`])}
+                  options={addresses.map((a) => [a.id, `${a.label}: ${a.name}`])}
                 />
                 {chosenAddress && (
                   <p className="checkout-address-preview">
@@ -378,8 +378,8 @@ export function LiveCheckout({
                   value={courier}
                   onChange={setCourier}
                   options={[
-                    ["Reguler", "Reguler — Rp18.000"],
-                    ["Ekspres", "Ekspres — Rp30.000"],
+                    ["Reguler", "Reguler (Rp18.000)"],
+                    ["Ekspres", "Ekspres (Rp30.000)"],
                   ]}
                 />
               </section>
@@ -397,7 +397,7 @@ export function LiveCheckout({
               </div>
               <div className="simulation-method-fieldset live-channel-fieldset">
                 <legend>
-                  <QrCode size={17} /> QRIS (Rekomendasi — semua bank & e-wallet)
+                  <QrCode size={17} /> QRIS (Rekomendasi, semua bank & e-wallet)
                 </legend>
                 <div className="simulation-method-grid">
                   {liveMethods

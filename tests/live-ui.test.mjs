@@ -146,11 +146,13 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
   const consoleErrors = [];
   p.on('pageerror', (err) => consoleErrors.push(err.message));
 
-  // Verify Homepage trust strip, active voucher ribbon, and '/' search shortcut
+  // Verify Homepage clean editorial hero, category rail, de-duplicated shelves, no slop strips, and '/' search shortcut
   await p.goto(`${base}/`);
-  await p.locator('.trust-strip').waitFor();
-  await p.locator('.home-voucher-strip').waitFor();
-  assert.match((await p.locator('.home-voucher-strip').textContent()) || '', /BACA10/);
+  await p.locator('.home-hero h1').waitFor();
+  await p.locator('.category-rail a').first().waitFor();
+  assert.equal(await p.locator('.trust-strip').count(), 0);
+  assert.equal(await p.locator('.home-voucher-strip').count(), 0);
+  assert.equal(await p.locator('.newsletter').count(), 0);
   await p.keyboard.press('/');
   const searchFocused = await p.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
   assert.match(searchFocused, /Cari judul/i);
@@ -183,7 +185,7 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
   // Verify Checkout shows Live Xendit option, clickable voucher chips, and responsive layout across viewports
   await p.goto(`${base}/checkout`);
   await p.getByRole('button', { name: /Pembayaran Online Xendit/ }).click();
-  await p.getByRole('heading', { name: 'Checkout — Pembayaran Online' }).waitFor();
+  await p.getByRole('heading', { name: 'Checkout Pembayaran Online' }).waitFor();
 
   for (const width of [375, 768, 1440]) {
     await p.setViewportSize({ width, height: 900 });

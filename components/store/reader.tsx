@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BookOpen, Bookmark, ArrowLeft, ArrowRight, Clock } from "lucide-react";
+import { Bookmark, ArrowLeft, ArrowRight, Clock } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { useStore } from "./provider";
 import { Button, Input, Go, PageHead, Blank, Cover, Pick, Crumbs } from "./shared";
@@ -34,19 +34,14 @@ export function DigitalShelf() {
       <Crumbs items={[["Rak digital", ""]]} />
       <PageHead
         title="Rak digital"
-        eyebrow="SELALU ADA HALAMAN BERIKUTNYA"
         description="Koleksi pembelian e-book tersinkron di akun Anda serta bacaan klasik gratis."
       />
       <section className="free-reader-banner">
-        <BookOpen size={38} />
         <div>
-          <p className="eyebrow">BACA GRATIS · KLASIK DOMAIN PUBLIK</p>
           <h2>Pride and Prejudice</h2>
-          <p>Jane Austen · English · Teks lengkap dari Project Gutenberg</p>
+          <p>Jane Austen · Bahasa Inggris · 61 bab lengkap, gratis dibaca di browser</p>
         </div>
-        <Go href={`/baca/${FREE}`}>
-          Baca sekarang <ArrowRight size={16} />
-        </Go>
+        <Go href={`/baca/${FREE}`}>Baca sekarang</Go>
       </section>
       <div className="section-head">
         <h2>E-book milikmu</h2>
@@ -232,7 +227,7 @@ export function Reader({ slug }: { slug: string }) {
         <Blank
           title={
             owns
-              ? `${book?.title || "Buku"} — naskah belum tersedia`
+              ? `${book?.title || "Buku"}: naskah belum tersedia`
               : "E-book belum ada di rakmu"
           }
           text={

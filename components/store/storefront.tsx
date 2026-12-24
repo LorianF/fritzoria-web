@@ -19,7 +19,7 @@ function Routed({path,turnstileSiteKey}:{path:string[];turnstileSiteKey?:string}
   const id=decodePathSegment(rawId);
   useEffect(()=>{
     const book=root==='buku'?books.find(b=>b.slug===id):undefined;
-    const title=book?`${book.title} — ${book.author}`:root==='penulis'&&id?`${id} — Penulis`:root?root.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase()):'Toko Buku Fisik & Digital';
+    const title=book?`${book.title}, ${book.author}`:root==='penulis'&&id?`Penulis: ${id}`:root?root.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase()):'Toko Buku Fisik & Digital';
     document.title=`${title||'Halaman tidak ditemukan'} | Fritzoria`;
   },[root,id,books]);
   useEffect(()=>{
