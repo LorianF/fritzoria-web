@@ -31,6 +31,8 @@ let getReadingEstimate;
 let mergeCuratedCatalog;
 let mergeCuratedMetadata;
 let recommendBooksByMood;
+let getCompletionDays;
+let getPairedBooks;
 let previewRoute;
 let recommendationsRoute;
 let simulateCheckoutRoute;
@@ -53,6 +55,8 @@ before(async () => {
     mergeCuratedCatalog,
     mergeCuratedMetadata,
     recommendBooksByMood,
+    getCompletionDays,
+    getPairedBooks,
   } = readingMeta);
   previewRoute = await vite.ssrLoadModule("/app/api/books/[slug]/preview/route.ts");
   recommendationsRoute = await vite.ssrLoadModule(
@@ -716,4 +720,28 @@ test("POST /api/checkout/simulate validates physical, ebook-only, vouchers, and 
       assert.equal(order.address, undefined);
     },
   );
+});
+
+test("recommendBooksByMood curates diverse categories and getPairedBooks / getCompletionDays work accurately", () => {
+  const weekend = recommendBooksByMood(catalog, "akhir-pekan", "all", 4);
+  assert.equal(weekend.length, 4);
+  const categories = new Set(weekend.map((b) => b.category));
+  assert.ok(categories.size >= 2, "Expected diverse categories in weekend recommendations");
+  assert.ok(weekend.every((b) => (b.pages || 0) >= 100), "Expected substantial books in default weekend curation");
+
+  assert.equal(getCompletionDays(533, 30), 18);
+  assert.equal(getCompletionDays(533, 60), 9);
+  assert.equal(getCompletionDays(15, 60), 1);
+
+  const laut = catalog.find((b) => b.slug === "laut-bercerita");
+  assert.ok(laut);
+  const paired = getPairedBooks(laut, catalog, 4);
+  assert.equal(paired.length, 4);
+  assert.equal(paired.some((b) => b.slug === laut.slug), false);
+  for (const p of paired) {
+    assert.ok(
+      getBookMoods(p).some((m) => getBookMoods(laut).includes(m)),
+      `Paired book ${p.slug} should share a reading mood with Laut Bercerita`,
+    );
+  }
 });

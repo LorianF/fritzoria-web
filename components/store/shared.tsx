@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/select";
 import { Empty } from "@/components/ui/empty";
 import { useStore } from "./provider";
+import { ReadingBadge } from "./reading-badge";
 import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
 import type { Book, Format } from "@/lib/store/types";
 export { Button, Input };
@@ -224,7 +225,7 @@ export function Card({
   book: Book;
   format?: Format;
 }) {
-  const { state, wish, add } = useStore();
+  const { state, wish, add, openPreview } = useStore();
   const r = ratingFor(book.slug, state.reviews);
   const ebook = format === "ebook";
   const price = ebook ? (book.ebookPrice ?? book.price) : book.price;
@@ -269,6 +270,7 @@ export function Card({
           <span>{r.rating.toFixed(1)} ({r.count})</span>
         </div>
       )}
+      <ReadingBadge book={book} compact />
       <div className="price-row">
         <span className="price">{money(price)}</span>
         {discount > 0 && (
@@ -281,26 +283,37 @@ export function Card({
       {book.preorder && (
         <p className="card-state">Preorder</p>
       )}
-      <Button
-        variant="outline"
-        className="card-add"
-        disabled={
-          (ebook && !isEbookPurchasable(book)) ||
-          book.preorder ||
-          (!ebook && !book.stock)
-        }
-        onClick={() => add(book.slug, format)}
-      >
-        {ebook
-          ? isEbookPurchasable(book)
-            ? "Tambah e-book"
-            : "E-book belum tersedia"
-          : book.preorder
-            ? "Preorder belum dibuka"
-            : book.stock === 0
-              ? "Stok habis"
-              : "Tambah ke keranjang"}
-      </Button>
+      <div className="card-actions">
+        <Button
+          variant="outline"
+          className="card-add"
+          disabled={
+            (ebook && !isEbookPurchasable(book)) ||
+            book.preorder ||
+            (!ebook && !book.stock)
+          }
+          onClick={() => add(book.slug, format)}
+        >
+          {ebook
+            ? isEbookPurchasable(book)
+              ? "Tambah e-book"
+              : "E-book belum tersedia"
+            : book.preorder
+              ? "Preorder belum dibuka"
+              : book.stock === 0
+                ? "Stok habis"
+                : "Tambah ke keranjang"}
+        </Button>
+        <button
+          type="button"
+          className="card-preview-btn"
+          aria-label={`Intip cuplikan ${book.title}`}
+          title="Baca cuplikan halaman pertama"
+          onClick={() => openPreview(book)}
+        >
+          <BookOpen size={15} aria-hidden="true" />
+        </button>
+      </div>
     </article>
   );
 }

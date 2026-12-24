@@ -213,7 +213,7 @@ insert into public.books (
   array['akhir-pekan', 'malam-hujan']::text[], '{"chapterLabel":"Mission 45 — Pelayaran Kapal Pesiar Princess Lorelei","pages":["Keluarga Forger memenangkan tiket berlayar di atas kapal pesiar mewah berkat undian kupon supermarket—atau begitulah cerita yang diketahui oleh Anya. Di balik koper liburan mereka, Yor menyimpan kegelisahan karena tugas rahasianya kali ini menuntutnya mengawal istri dan bayi pewaris keluarga mafia selama perjalanan di tengah laut.\n\nSementara itu, Loid harus memastikan penyamaran mereka sebagai keluarga bahagia tetap utuh tanpa satu pun kecurigaan muncul.","Di dek atas kapal yang gemerlap lampu pesta, musik orkestra mengalun lembut mengiringi denting gelas para penumpang. Namun di koridor dek bawah, para pembunuh bayaran profesional telah menyebar di antara para pelayan dan pengawal.\n\nAnya, yang mampu mendengar seluruh pikiran kacau orang dewasa di sekitarnya, hanya bisa memeluk boneka chimera-nya sambil berharap liburannya tidak berubah menjadi kekacauan total."]}'::jsonb
 ),
 (
-  'movie-doraemon--nobitass-little-star-wars-1', 'Movie Doraemon - Nobitas''S Little Star Wars', 'Fujiko F. Fujio', 'Komik & Manga',
+  'movie-doraemon--nobitass-little-star-wars-1', 'Movie Doraemon: Nobita''s Little Star Wars', 'Fujiko F. Fujio', 'Komik & Manga',
   'Indonesia', null, 'Elex Media Komputindo', 192,
   '2023', '/covers/movie-doraemon--nobitass-little-star-wars-1.webp', 'https://www.gramedia.com/products/movie-doraemon--nobitass-little-star-wars-1', 'Nobita menemukan roket kecil berisi Papi, alien dari planet Pirika. Kedatangan pasukan luar angkasa yang mengejarnya membawa Doraemon dan kawan-kawan ke petualangan baru yang melampaui keseharian mereka di Bumi.',
   55000, 55000, 22, null,
@@ -373,7 +373,7 @@ insert into public.books (
   array['eksplorasi', 'kontemplatif']::text[], '{"chapterLabel":"Bab 1 — Kekecewaan di Era Informasi Berlimpah","pages":["Di dunia yang dibanjiri informasi tanpa henti, kejernihan berpikir justru menjadi kekuatan paling langka. Ketika algoritma semakin mengenal ketakutan dan kebiasaan kita melebihi diri kita sendiri, pertanyaan filosofis kuno tentang siapa kita dan nilai apa yang kita pegang mendadak berubah menjadi persoalan praktis sehari-hari.\n\nSetelah menengok masa lalu lewat Sapiens, Yuval Noah Harari mengarahkan sorotan tepat ke masa kini.","Bagaimana kita mendidik anak-anak untuk pekerjaan yang belum ada hari ini? Bagaimana masyarakat menjaga akal sehat ketika teknologi informasi bergerak lebih cepat daripada kebijaksanaan politik?\n\nDua puluh satu esai dalam buku ini mengajak pembaca menimbang tantangan paling mendesak pada abad kedua puluh satu."]}'::jsonb
 ),
 (
-  'sapiens-grafis-kelahiran-umat-manusia', 'SAPIENS GRAFIS: Kelahiran Umat Manusia', 'Yuval Noah Harari', 'Sejarah & Filsafat',
+  'sapiens-grafis-kelahiran-umat-manusia', 'Sapiens Grafis: Kelahiran Umat Manusia', 'Yuval Noah Harari', 'Sejarah & Filsafat',
   'Indonesia', null, 'Kepustakaan Populer Gramedia', 248,
   '2021', '/covers/sapiens-grafis-kelahiran-umat-manusia.webp', 'https://www.gramedia.com/products/sapiens-grafis-kelahiran-umat-manusia', 'Adaptasi grafis Sapiens menceritakan kemunculan manusia dan perubahan yang mengantarkan spesies kita menjadi dominan. Bentuk komik mempertemukan penjelasan sejarah, biologi, dan gagasan tentang awal perjalanan panjang umat manusia.',
   95000, 95000, 20, null,
@@ -381,7 +381,7 @@ insert into public.books (
   array['eksplorasi', 'akhir-pekan']::text[], '{"chapterLabel":"Bab 1 — Pemberontak di Sabana Purba","pages":["Bayangkan sejarah panjang umat manusia diceritakan ulang melalui panel komik penuh warna yang jenaka, tajam, dan mudah diikuti. Bersama keponakannya, Zoe, Profesor Harari melakukan perjalanan melintasi waktu kembali ke Afrika Timur dua juta tahun silam—saat Homo sapiens belum menjadi penguasa bumi.\n\nDi balik ilustrasi yang hidup, terselip pertanyaan serius: bagaimana spesies pemalu ini melesat melampaui saudara-saudara purbanya?","Dari penemuan api hingga lahirnya bahasa gosip dan kisah bersama di sekitar api unggun, adaptasi grafis ini mengubah riset sejarah menjadi petualangan visual yang memikat bagi pembaca muda maupun dewasa.\n\nSetiap halaman menyatukan sains evolusi dengan humor cerdas tanpa kehilangan ketajaman gagasannya."]}'::jsonb
 ),
 (
-  'sapiens-grafis-vol-2-pilar-pilar-peradaban', 'Sapiens Grafis vol. 2: Pilar-pilar Peradaban', 'Yuval Noah Harari', 'Sejarah & Filsafat',
+  'sapiens-grafis-vol-2-pilar-pilar-peradaban', 'Sapiens Grafis Vol. 2: Pilar-Pilar Peradaban', 'Yuval Noah Harari', 'Sejarah & Filsafat',
   'Indonesia', null, 'Kepustakaan Populer Gramedia', 256,
   '2022', '/covers/sapiens-grafis-vol-2-pilar-pilar-peradaban.webp', 'https://www.gramedia.com/products/sapiens-grafis-vol-2-pilar-pilar-peradaban', 'Volume kedua menelaah bagaimana pertanian mendorong tumbuhnya masyarakat kompleks. Ceritanya menghubungkan imperium, kepemilikan, tulisan, dan angka dengan terbentuknya peradaban sekaligus persoalan ketimpangan yang menyertai perubahan kehidupan manusia.',
   95000, 95000, 21, null,
@@ -389,7 +389,7 @@ insert into public.books (
   array['eksplorasi', 'akhir-pekan']::text[], '{"chapterLabel":"Bab 1 — Perangkap Gandum dan Lahirnya Kota","pages":["Siapa sebenarnya yang menjinakkan siapa: manusia menjinakkan gandum, atau gandumlah yang mengikat manusia agar tinggal menetap dan bekerja dari fajar hingga senja? Volume kedua seri grafis ini membuka tirai Revolusi Pertanian dengan sudut pandang yang jenaka sekaligus mengusik asumsi lama kita.\n\nDari lumbung desa kecil, lahirlah kota-kota pertama, catatan pajak tanah liat, hukum tertulis, serta tembok kerajaan.","Melalui dialog ilustrasi yang lincah, pembaca diajak menelusuri bagaimana tulisan dan angka membantu mengatur jutaan penduduk sekaligus memunculkan ketimpangan sosial pertama dalam sejarah.\n\nSejarah peradaban terasa dekat, visual, dan penuh kejutan di setiap panel."]}'::jsonb
 ),
 (
-  'sapiens-grafis-vol3-para-pengarah-sejarah', 'Sapiens Grafis vol.3: Para Pengarah Sejarah', 'Yuval Noah Harari', 'Sejarah & Filsafat',
+  'sapiens-grafis-vol3-para-pengarah-sejarah', 'Sapiens Grafis Vol. 3: Para Pengarah Sejarah', 'Yuval Noah Harari', 'Sejarah & Filsafat',
   'Indonesia', null, 'Kepustakaan Populer Gramedia', 256,
   '2024', '/covers/sapiens-grafis-vol3-para-pengarah-sejarah.webp', 'https://www.gramedia.com/products/sapiens-grafis-vol3-para-pengarah-sejarah', 'Seri grafis Sapiens berlanjut dengan penelusuran kekuatan yang mengarahkan sejarah manusia. Yuval Noah Harari mengembangkan pembahasan peradaban dalam format komik yang menghubungkan gagasan besar dengan perjalanan masyarakat.',
   95000, 95000, 22, null,

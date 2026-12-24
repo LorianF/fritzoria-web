@@ -3,6 +3,7 @@ import { Newsreader, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/components/store/provider";
 import { SupportWidget } from "@/components/store/support";
+import { LookInsideHost } from "@/components/store/look-inside";
 
 const newsreader = Newsreader({
   subsets: ["latin"],
@@ -55,6 +56,7 @@ export default function RootLayout({
       <body className="antialiased">
         <StoreProvider>
           {children}
+          <LookInsideHost />
           <SupportWidget />
         </StoreProvider>
       </body>

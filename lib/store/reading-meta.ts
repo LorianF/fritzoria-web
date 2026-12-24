@@ -254,6 +254,13 @@ export function mergeCuratedCatalog(books: Book[]): Book[] {
   return books.map(mergeCuratedMetadata);
 }
 
+export function getCompletionDays(
+  minutes: number,
+  dailyMinutes: 15 | 30 | 60 = 30,
+): number {
+  return Math.max(1, Math.ceil(Math.max(15, minutes) / dailyMinutes));
+}
+
 export function recommendBooksByMood(
   books: Book[],
   mood: ReadingMoodId | "all" = "all",
@@ -275,18 +282,96 @@ export function recommendBooksByMood(
     return true;
   });
 
-  return [...candidates]
-    .sort((a, b) => {
-      if (mood !== "all") {
-        const aPrimary = getBookMoods(a)[0] === mood ? 1 : 0;
-        const bPrimary = getBookMoods(b)[0] === mood ? 1 : 0;
-        if (bPrimary !== aPrimary) return bPrimary - aPrimary;
+  const ranked = [...candidates].sort((a, b) => {
+    if (mood !== "all") {
+      const aPrimary = getBookMoods(a)[0] === mood ? 1 : 0;
+      const bPrimary = getBookMoods(b)[0] === mood ? 1 : 0;
+      if (bPrimary !== aPrimary) return bPrimary - aPrimary;
+    }
+    // In general curation (duration === "all"), prioritize full-length books ahead of ultra-short flashcards
+    if (duration === "all") {
+      const aSubstantial = getBookPages(a) >= 100 ? 1 : 0;
+      const bSubstantial = getBookPages(b) >= 100 ? 1 : 0;
+      if (bSubstantial !== aSubstantial) return bSubstantial - aSubstantial;
+    }
+    const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured));
+    if (featDiff !== 0) return featDiff;
+    const stockDiff = Number(b.stock > 0) - Number(a.stock > 0);
+    if (stockDiff !== 0) return stockDiff;
+    return a.added - b.added;
+  });
+
+  const pickDiverse = (pool: Book[], count: number): Book[] => {
+    const buckets = new Map<string, Book[]>();
+    for (const book of pool) {
+      const list = buckets.get(book.category) || [];
+      list.push(book);
+      buckets.set(book.category, list);
+    }
+    const picked: Book[] = [];
+    const queues = [...buckets.values()];
+    while (picked.length < count && queues.some((q) => q.length > 0)) {
+      for (const q of queues) {
+        if (picked.length >= count) break;
+        const next = q.shift();
+        if (next) picked.push(next);
       }
-      const featDiff = Number(Boolean(b.featured)) - Number(Boolean(a.featured));
-      if (featDiff !== 0) return featDiff;
-      const stockDiff = Number(b.stock > 0) - Number(a.stock > 0);
-      if (stockDiff !== 0) return stockDiff;
-      return a.added - b.added;
+    }
+    return picked;
+  };
+
+  if (duration === "all") {
+    const substantial = ranked.filter((b) => getBookPages(b) >= 100);
+    const shortBooks = ranked.filter((b) => getBookPages(b) < 100);
+    const first = pickDiverse(substantial, safeLimit);
+    if (first.length >= safeLimit) return first;
+    return [...first, ...pickDiverse(shortBooks, safeLimit - first.length)];
+  }
+  return pickDiverse(ranked, safeLimit);
+}
+
+export function getPairedBooks(
+  book: Book,
+  allBooks: Book[],
+  limit = 4,
+): Book[] {
+  const safeLimit = Math.max(1, Math.min(8, limit));
+  const targetMoods = new Set(getBookMoods(book));
+  const primaryMood = getBookMoods(book)[0];
+  const scored = allBooks
+    .filter((candidate) => !candidate.hidden && candidate.slug !== book.slug)
+    .map((candidate) => {
+      const cMoods = getBookMoods(candidate);
+      const overlap = cMoods.filter((m) => targetMoods.has(m)).length;
+      const samePrimary = cMoods[0] === primaryMood ? 1 : 0;
+      const crossGenreBonus = candidate.category !== book.category ? 2 : 0;
+      const crossAuthorBonus = candidate.author !== book.author ? 1 : 0;
+      const score =
+        overlap * 4 +
+        samePrimary * 2 +
+        crossGenreBonus +
+        crossAuthorBonus +
+        (candidate.featured ? 1 : 0) +
+        (getBookPages(candidate) >= 100 ? 1 : 0);
+      return { candidate, overlap, score };
     })
-    .slice(0, safeLimit);
+    .filter((entry) => entry.overlap > 0)
+    .sort((a, b) => b.score - a.score || a.candidate.title.localeCompare(b.candidate.title, "id"));
+
+  const picks: Book[] = [];
+  const usedAuthors = new Set<string>([book.author]);
+  for (const entry of scored) {
+    if (picks.length >= safeLimit) break;
+    if (usedAuthors.has(entry.candidate.author)) continue;
+    usedAuthors.add(entry.candidate.author);
+    picks.push(entry.candidate);
+  }
+  if (picks.length < safeLimit) {
+    for (const entry of scored) {
+      if (picks.length >= safeLimit) break;
+      if (picks.some((p) => p.slug === entry.candidate.slug)) continue;
+      picks.push(entry.candidate);
+    }
+  }
+  return picks;
 }

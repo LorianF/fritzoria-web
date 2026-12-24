@@ -1,6 +1,14 @@
 "use client";
 import { useEffect, useId, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, ShoppingBag, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Quote,
+  ShoppingBag,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import type { Book, BookExcerpt } from "@/lib/store/types";
 import {
   getBookExcerpt,
@@ -10,7 +18,6 @@ import {
 import { money } from "@/lib/store/logic";
 import { useStore } from "./provider";
 import { Button } from "./shared";
-import { ReadingBadge } from "./reading-badge";
 
 type PreviewPayload = {
   slug: string;
@@ -54,14 +61,6 @@ function LookInsideDialog({
     return () => ctrl.abort();
   }, [bookSlug]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const fallbackExcerpt = getBookExcerpt(book);
   const excerpt =
     remote?.slug === book.slug ? remote.excerpt : fallbackExcerpt;
@@ -76,6 +75,31 @@ function LookInsideDialog({
     .map((p) => p.trim())
     .filter(Boolean);
   const canBuy = !book.preorder && book.stock > 0;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      } else if (e.key === "ArrowLeft") {
+        setPage((p) => Math.max(0, p - 1));
+      } else if (e.key === "ArrowRight") {
+        setPage((p) => Math.min(pages.length - 1, p + 1));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, pages.length]);
+
+  const copyExcerptQuote = async () => {
+    const firstParagraph = paragraphs[0] || pages[current];
+    const citation = `"${firstParagraph}" — ${book.title}, ${book.author} (Fritzoria)`;
+    try {
+      await navigator.clipboard.writeText(citation);
+      toast.success("Kutipan halaman disalin ke clipboard.");
+    } catch {
+      toast.info("Tidak dapat menyalin otomatis. Pilih teks cuplikan secara manual.");
+    }
+  };
 
   return (
     <div
@@ -151,19 +175,27 @@ function LookInsideDialog({
                 {label}
               </button>
             ))}
+            <button
+              type="button"
+              className="look-inside-chip"
+              aria-label="Salin kutipan halaman ini"
+              onClick={() => void copyExcerptQuote()}
+            >
+              <Quote size={12} aria-hidden="true" style={{ display: "inline", marginRight: 4 }} />
+              Salin kutipan
+            </button>
           </div>
-          <span className="small muted">
+          <span className="small muted look-inside-spec">
             <BookOpen
               size={13}
               aria-hidden="true"
               style={{ display: "inline", verticalAlign: "-2px", marginRight: 5 }}
             />
-            {estimate.shortDuration} · {estimate.pages} hlm ({estimate.thicknessLabel})
+            {estimate.hoursText} · {estimate.pages} hlm ({estimate.thicknessLabel})
           </span>
         </div>
 
         <div className="look-inside-body">
-          <ReadingBadge book={book} />
           <p className="look-inside-chapter">{excerpt.chapterLabel}</p>
           <div
             className={`look-inside-prose${current === 0 ? " has-dropcap" : ""}`}
@@ -180,39 +212,42 @@ function LookInsideDialog({
             <Button
               type="button"
               variant="outline"
+              size="sm"
               disabled={current === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
             >
-              <ArrowLeft size={15} aria-hidden="true" /> Sebelumnya
+              <ArrowLeft size={14} aria-hidden="true" /> Sebelumnya
             </Button>
-            <span className="small muted">
+            <span className="small muted look-inside-page-indicator">
               Halaman {current + 1} / {pages.length}
             </span>
             <Button
               type="button"
               variant="outline"
+              size="sm"
               disabled={current >= pages.length - 1}
               onClick={() => setPage((p) => Math.min(pages.length - 1, p + 1))}
             >
-              Berikutnya <ArrowRight size={15} aria-hidden="true" />
+              Berikutnya <ArrowRight size={14} aria-hidden="true" />
             </Button>
           </div>
           <div className="button-row">
             <Button
               type="button"
+              size="sm"
               disabled={!canBuy}
               onClick={() => {
                 if (add(book.slug, "fisik", 1)) onClose();
               }}
             >
-              <ShoppingBag size={15} aria-hidden="true" />{" "}
+              <ShoppingBag size={14} aria-hidden="true" />{" "}
               {canBuy
                 ? `Tambah ke keranjang (${money(book.price)})`
                 : book.preorder
                   ? "Preorder belum dibuka"
                   : "Stok fisik habis"}
             </Button>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" size="sm" variant="outline" onClick={onClose}>
               Tutup
             </Button>
           </div>
@@ -233,4 +268,15 @@ export function LookInsideModal({
 }) {
   if (!open || !book) return null;
   return <LookInsideDialog key={book.slug} book={book} onClose={onClose} />;
+}
+
+export function LookInsideHost() {
+  const { previewBook, closePreview } = useStore();
+  return (
+    <LookInsideModal
+      book={previewBook}
+      open={Boolean(previewBook)}
+      onClose={closePreview}
+    />
+  );
 }

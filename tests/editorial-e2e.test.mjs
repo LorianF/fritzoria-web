@@ -292,6 +292,20 @@ test("editorial literary aesthetic, 2:3 covers, and responsive layout across 144
         false,
         `Horizontal overflow at ${path} (${vp.width}x${vp.height})`,
       );
+      if (vp.width === 375 && path === "/") {
+        const headerRowAligned = await page.evaluate(() => {
+          const menu = document.querySelector(".mobile-menu")?.getBoundingClientRect();
+          const brand = document.querySelector(".site-header .brand")?.getBoundingClientRect();
+          const actions = document.querySelector(".header-actions")?.getBoundingClientRect();
+          if (!menu || !brand || !actions) return false;
+          const maxTopDiff = Math.max(
+            Math.abs(menu.top - brand.top),
+            Math.abs(actions.top - brand.top),
+          );
+          return maxTopDiff < 16;
+        });
+        assert.equal(headerRowAligned, true, "Mobile 375px header Menu/Brand/Actions must sit on one single row");
+      }
     }
   }
 
@@ -353,11 +367,22 @@ test("end-to-end guest journey: mood curator, search, filters, look inside, wish
     window.location.search.includes("penulis=Leila"),
   );
   await page.getByRole("link", { name: /Laut Bercerita/i }).first().waitFor();
+  await page.getByRole("button", { name: /Intip cuplikan Laut Bercerita/i }).first().click();
+  const quickModal = page.getByRole("dialog");
+  await quickModal.waitFor();
+  await quickModal.getByText(/Air laut selalu tahu/i).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await quickModal.getByText(/Halaman 2 \/ 2/).waitFor();
+  await quickModal.getByRole("button", { name: "Tutup", exact: true }).click();
+  await quickModal.waitFor({ state: "hidden" });
 
   // 3. Book Detail: Reading Time & Spine Thickness badge, Look Inside modal controls, guest wishlist, add to cart
   await page.goto(`${base}/buku/laut-bercerita`);
   await page.locator(".reading-badge").getByText(/400 halaman/i).waitFor();
   await page.locator(".reading-badge").getByText(/Tebal & Imersif/i).waitFor();
+  await page.getByRole("button", { name: "1 jam/hari", exact: true }).click();
+  await page.locator(".reading-pace-label").getByText(/±9 hari/i).waitFor();
+  await page.locator(".pdp-mood-tags .pdp-mood-chip").first().waitFor();
 
   await page
     .getByRole("button", { name: /Baca Cuplikan Halaman Pertama/i })

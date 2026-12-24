@@ -48,10 +48,9 @@ import {
   isPaid,
   isEbookPurchasable,
 } from "@/lib/store/logic";
-import type { Book, Format, ReadingMoodId } from "@/lib/store/types";
-import { READING_MOODS, getBookMoods } from "@/lib/store/reading-meta";
+import type { Format, ReadingMoodId } from "@/lib/store/types";
+import { READING_MOODS, getBookMoods, getPairedBooks } from "@/lib/store/reading-meta";
 import { ReadingBadge } from "./reading-badge";
-import { LookInsideModal } from "./look-inside";
 import { MoodCurator } from "./mood-curator";
 import { submitRemoteReview } from "@/lib/supabase/store-features";
 
@@ -67,8 +66,7 @@ const HOME_CATEGORIES = [
 ];
 
 export function Home() {
-  const { books, state, update } = useStore();
-  const [previewBook, setPreviewBook] = useState<Book | null>(null);
+  const { books, state, update, openPreview } = useStore();
   const live = books.filter((b) => !b.hidden);
   const liveCategorySet = new Set(live.map((b) => b.category));
   const homeCategories = [
@@ -181,7 +179,7 @@ export function Home() {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setPreviewBook(spotlight)}
+                onClick={() => openPreview(spotlight)}
               >
                 <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan Halaman Pertama
               </Button>
@@ -193,7 +191,7 @@ export function Home() {
         </section>
       )}
 
-      <MoodCurator books={live} onPreview={setPreviewBook} />
+      <MoodCurator books={live} onPreview={openPreview} />
 
       <Collection
         title="Baru masuk katalog"
@@ -256,11 +254,6 @@ export function Home() {
         </section>
       )}
 
-      <LookInsideModal
-        book={previewBook}
-        open={Boolean(previewBook)}
-        onClose={() => setPreviewBook(null)}
-      />
     </div>
   );
 }
@@ -653,6 +646,7 @@ export function Product({ slug }: { slug: string }) {
     add,
     wish,
     update,
+    openPreview,
   } = useStore();
   const router = useRouter();
   const b = books.find((item) => item.slug === slug && !item.hidden);
@@ -664,7 +658,6 @@ export function Product({ slug }: { slug: string }) {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [city, setCity] = useState("");
   const [estimate, setEstimate] = useState(false);
-  const [lookInsideOpen, setLookInsideOpen] = useState(false);
 
   useEffect(() => {
     if (bookSlug)
@@ -719,8 +712,14 @@ export function Product({ slug }: { slug: string }) {
   const buyDisabled =
     b.preorder || (format === "ebook" ? !ebookAllowed : !b.stock);
   const price = unit(b, format);
+  const paired = getPairedBooks(b, books, 4);
+  const pairedSlugs = new Set(paired.map((x) => x.slug));
   const related = books.filter(
-    (x) => x.slug !== slug && !x.hidden && x.category === b.category,
+    (x) =>
+      x.slug !== slug &&
+      !x.hidden &&
+      x.category === b.category &&
+      !pairedSlugs.has(x.slug),
   );
 
   return (
@@ -741,7 +740,7 @@ export function Product({ slug }: { slug: string }) {
             type="button"
             variant="outline"
             className="wide product-look-inside-btn"
-            onClick={() => setLookInsideOpen(true)}
+            onClick={() => openPreview(b)}
           >
             <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan Halaman Pertama
           </Button>
@@ -789,7 +788,22 @@ export function Product({ slug }: { slug: string }) {
             <span className="dot-sep" aria-hidden="true">·</span>
             <span>{b.language}</span>
           </div>
-          <ReadingBadge book={b} />
+          <ReadingBadge book={b} interactive />
+          <div className="pdp-mood-tags" aria-label="Suasana baca buku ini">
+            {getBookMoods(b).map((moodId) => {
+              const meta = READING_MOODS.find((m) => m.id === moodId);
+              if (!meta) return null;
+              return (
+                <Link
+                  key={moodId}
+                  href={`/katalog?mood=${moodId}`}
+                  className="pdp-mood-chip"
+                >
+                  {meta.label}
+                </Link>
+              );
+            })}
+          </div>
           <p className="product-summary">{b.summary}</p>
           <p className="field-title">Format edisi</p>
           <RadioGroup
@@ -848,6 +862,12 @@ export function Product({ slug }: { slug: string }) {
               <div>
                 <dt>Halaman</dt>
                 <dd>{b.pages}</dd>
+              </div>
+            )}
+            {b.year && (
+              <div>
+                <dt>Tahun terbit</dt>
+                <dd>{b.year}</dd>
               </div>
             )}
             <div>
@@ -1132,6 +1152,14 @@ export function Product({ slug }: { slug: string }) {
           </TabsContent>
         </Tabs>
       </section>
+      {paired.length > 0 && (
+        <Collection
+          title="Pasangan baca serasi"
+          subtitle="Kurasi lintas rak dengan suasana baca yang senada"
+          books={paired}
+          href={`/katalog?mood=${getBookMoods(b)[0]}`}
+        />
+      )}
       {related.length > 0 && (
         <Collection
           title="Masih dalam rak yang sama"
@@ -1140,11 +1168,6 @@ export function Product({ slug }: { slug: string }) {
           href={`/katalog?kategori=${encodeURIComponent(b.category)}`}
         />
       )}
-      <LookInsideModal
-        book={b}
-        open={lookInsideOpen}
-        onClose={() => setLookInsideOpen(false)}
-      />
     </div>
   );
 }

@@ -372,7 +372,7 @@ function GuestSimulationCheckout() {
                   <p>Pilih metode pembayaran untuk menyelesaikan alur pesanan.</p>
                 </div>
               </div>
-              <div className="simulation-method-grid" style={{ marginLeft: 44 }}>
+              <div className="simulation-method-grid">
                 {(
                   [
                     {

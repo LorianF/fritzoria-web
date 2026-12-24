@@ -176,6 +176,9 @@ const Context = createContext<{
   wish: (slug: string) => void;
   guestOrders: GuestOrder[];
   saveGuestOrder: (order: GuestOrder) => void;
+  previewBook: Book | null;
+  openPreview: (book: Book) => void;
+  closePreview: () => void;
   transition: (
     id: string,
     status: OrderStatus,
@@ -195,6 +198,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [booksReady, setBooksReady] = useState(false);
   const [booksError, setBooksError] = useState("");
   const [guestOrders, setGuestOrders] = useState<GuestOrder[]>([]);
+  const [previewBook, setPreviewBook] = useState<Book | null>(null);
+  const openPreview = useCallback((book: Book) => setPreviewBook(book), []);
+  const closePreview = useCallback(() => setPreviewBook(null), []);
   const booksRequest = useRef(0);
   const ref = useRef(state);
 
@@ -792,6 +798,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         wish,
         guestOrders,
         saveGuestOrder,
+        previewBook,
+        openPreview,
+        closePreview,
         transition,
       }}
     >
