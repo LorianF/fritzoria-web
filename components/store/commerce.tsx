@@ -291,7 +291,7 @@ export function Cart() {
 export { Checkout } from "./checkout";
 
 export function Orders() {
-  const { state, ordersReady, ordersError, refreshOrders } = useStore();
+  const { state, guestOrders, ordersReady, ordersError, refreshOrders } = useStore();
   const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   if (state.session && !ordersReady)
@@ -303,7 +303,7 @@ export function Orders() {
         <Button onClick={() => void refreshOrders()}>Muat ulang</Button>
       </div>
     );
-  if (!state.session)
+  if (!state.session && guestOrders.length === 0)
     return (
       <div className="wrap">
         <Blank
@@ -315,9 +315,11 @@ export function Orders() {
         />
       </div>
     );
-  const list = state.orders.filter(
+  const sourceList = state.session
+    ? state.orders.filter((o) => o.email === state.session)
+    : guestOrders;
+  const list = sourceList.filter(
     (o) =>
-      o.email === state.session &&
       (status === "all" || o.status === status) &&
       `${o.id} ${o.method} ${o.trackingNumber || ""} ${o.lines.map((l) => l.title).join(" ")}`
         .toLowerCase()
@@ -327,17 +329,30 @@ export function Orders() {
     <div className="wrap">
       <Crumbs
         items={[
-          ["Akun", "/akun"],
+          ...(state.session ? ([["Akun", "/akun"]] as [string, string][]) : []),
           ["Pesanan", ""],
         ]}
       />
-      <PageHead title="Pesanan saya" eyebrow="DARI RAK KE RUMAH" />
-      <p className="notice">
-        Semua pesanan asli (COD maupun pembayaran online Xendit) tampil di sini.{" "}
-        <Go href="/pesanan-simulasi" outline>
-          Riwayat Mode Tes
-        </Go>
-      </p>
+      <PageHead
+        title="Pesanan saya"
+        eyebrow={state.session ? "DARI RAK KE RUMAH" : "SIMULASI LOKAL"}
+      />
+      {state.session ? (
+        <p className="notice">
+          Semua pesanan asli (COD maupun pembayaran online Xendit) tampil di sini.{" "}
+          <Go href="/pesanan-simulasi" outline>
+            Riwayat Mode Tes
+          </Go>
+        </p>
+      ) : (
+        <p className="notice">
+          Menampilkan riwayat <strong>Simulasi Checkout Lokal</strong> di perangkat ini.{" "}
+          <Link href="/masuk?next=/pesanan" className="text-link">
+            Masuk ke akun
+          </Link>{" "}
+          untuk melihat pesanan Supabase Anda.
+        </p>
+      )}
       <div className="order-filters">
         <Input
           value={q}
@@ -373,7 +388,12 @@ export function Orders() {
                   {new Date(o.date).toLocaleDateString("id-ID")} · {o.method}
                 </small>
               </span>
-              <span className="status">{o.status}</span>
+              <span className="button-row">
+                {"simulated" in o && Boolean(o.simulated) && (
+                  <span className="small-tag status-sim">Simulasi Lokal</span>
+                )}
+                <span className="status">{o.status}</span>
+              </span>
             </div>
             <div className="order-card-body">
               {o.lines[0] && <Cover book={o.lines[0]} />}
@@ -416,6 +436,7 @@ export function OrderDetail({
 }) {
   const {
     state,
+    guestOrders,
     books,
     add,
     transition,
@@ -431,9 +452,17 @@ export function OrderDetail({
   const [paymentMessage, setPaymentMessage] = useState("");
   const pollLock = useRef(false);
 
-  const o = state.orders.find((item) => item.id === id && item.email === state.session);
+  const guestOrder = !state.session
+    ? guestOrders.find((item) => item.id === id)
+    : undefined;
+  const o = state.session
+    ? state.orders.find((item) => item.id === id && item.email === state.session)
+    : guestOrder;
+  const isGuestSimulated = Boolean(guestOrder);
   const isOnlineOrder = Boolean(
-    o && (o.paymentProvider === "xendit" || o.method.startsWith("Xendit")),
+    !isGuestSimulated &&
+      o &&
+      (o.paymentProvider === "xendit" || o.method.startsWith("Xendit")),
   );
 
   async function verifyLivePayment(silent = false) {
@@ -518,7 +547,7 @@ export function OrderDetail({
         <Button onClick={() => void refreshOrders()}>Muat ulang</Button>
       </div>
     );
-  if (!state.session)
+  if (!state.session && !o)
     return (
       <div className="wrap">
         <Blank
@@ -542,7 +571,7 @@ export function OrderDetail({
         />
       </div>
     );
-  if (o.method === "COD" && !invoice) return <CodOrder order={o} />;
+  if (!isGuestSimulated && o.method === "COD" && !invoice) return <CodOrder order={o} />;
 
   return (
     <div className={`wrap ${invoice ? "invoice-page" : ""}`}>
@@ -561,7 +590,7 @@ export function OrderDetail({
               ? "Pembayaran pesanan"
               : "Detail pesanan"
         }
-        eyebrow={o.id}
+        eyebrow={isGuestSimulated ? `${o.id} · SIMULASI LOKAL` : o.id}
         description={`${new Date(o.date).toLocaleString("id-ID")} · ${o.method}`}
       >
         {invoice ? (
@@ -668,10 +697,20 @@ export function OrderDetail({
             </p>
           )}
 
+          {isGuestSimulated && (
+            <p className="notice">
+              <strong>Simulasi Checkout Lokal</strong> — bukti pesanan ini dibuat secara lokal dan tidak memotong stok atau saldo bank asli.
+            </p>
+          )}
           <section className="panel">
             <div className="section-head">
               <h2>Buku dalam pesanan</h2>
-              <span className="status">{o.status}</span>
+              <span className="button-row">
+                {isGuestSimulated && (
+                  <span className="small-tag status-sim">Simulasi Lokal</span>
+                )}
+                <span className="status">{o.status}</span>
+              </span>
             </div>
             <div className="mini-lines">
               {o.lines.map((l) => (
@@ -763,7 +802,7 @@ export function OrderDetail({
                 <p className="notice">Alasan retur: {o.returnReason}</p>
               )}
               <div className="button-row">
-                {o.status === "Dikirim" && (
+                {!isGuestSimulated && o.status === "Dikirim" && (
                   <Confirm
                     title="Konfirmasi pesanan diterima?"
                     text="Pastikan semua buku telah diterima dalam kondisi baik."
@@ -777,7 +816,8 @@ export function OrderDetail({
                     <Button disabled={busy}>Konfirmasi diterima</Button>
                   </Confirm>
                 )}
-                {o.status === "Selesai" &&
+                {!isGuestSimulated &&
+                  o.status === "Selesai" &&
                   o.lines.some((l) => l.format === "fisik") && (
                     <Button
                       variant="outline"

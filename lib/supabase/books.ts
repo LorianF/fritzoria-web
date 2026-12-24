@@ -1,4 +1,42 @@
-import type { Book } from "@/lib/store/types";
+import type { Book, BookExcerpt, ReadingMoodId } from "@/lib/store/types";
+
+const VALID_MOOD_IDS = new Set<ReadingMoodId>([
+  "akhir-pekan",
+  "kontemplatif",
+  "reflektif",
+  "malam-hujan",
+  "eksplorasi",
+]);
+
+function normalizeMoods(raw: unknown): ReadingMoodId[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = [
+    ...new Set(
+      raw.filter(
+        (m): m is ReadingMoodId =>
+          typeof m === "string" && VALID_MOOD_IDS.has(m as ReadingMoodId),
+      ),
+    ),
+  ];
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function normalizeExcerpt(raw: unknown): BookExcerpt | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const candidate = raw as { chapterLabel?: unknown; pages?: unknown };
+  const chapterLabel =
+    typeof candidate.chapterLabel === "string"
+      ? candidate.chapterLabel.trim()
+      : "";
+  const pages = Array.isArray(candidate.pages)
+    ? candidate.pages
+        .filter((p): p is string => typeof p === "string")
+        .map((p) => p.trim())
+        .filter(Boolean)
+    : [];
+  if (!chapterLabel || pages.length === 0) return undefined;
+  return { chapterLabel, pages };
+}
 
 export type DatabaseBook = {
   id?: string;
@@ -23,10 +61,14 @@ export type DatabaseBook = {
   hidden: boolean;
   preorder: boolean;
   release_date: string | null;
+  moods?: string[] | null;
+  first_page_excerpt?: BookExcerpt | null;
   created_at: string;
 };
 
 export function fromDatabaseBook(book: DatabaseBook): Book {
+  const moods = normalizeMoods(book.moods);
+  const firstPageExcerpt = normalizeExcerpt(book.first_page_excerpt);
   return {
     id: book.id,
     slug: book.slug,
@@ -51,12 +93,14 @@ export function fromDatabaseBook(book: DatabaseBook): Book {
     hidden: book.hidden,
     preorder: book.preorder,
     releaseDate: book.release_date || undefined,
+    ...(moods ? { moods } : {}),
+    ...(firstPageExcerpt ? { firstPageExcerpt } : {}),
     added: new Date(book.created_at).getTime(),
   };
 }
 
 export function validateBook(book: Book): void {
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(book.slug) || book.slug.length > 200)
+  if (!/^[a-z0-9]+(?:-+[a-z0-9]+)*$/.test(book.slug) || book.slug.length > 200)
     throw Error("URL buku tidak valid. Gunakan judul dengan huruf atau angka.");
   if (
     [book.title, book.author, book.category, book.language].some(
@@ -101,4 +145,29 @@ export function validateBook(book: Book): void {
         book.releaseDate)
   )
     throw Error("Isi tanggal tersedia yang valid untuk buku preorder.");
+  if (book.moods !== undefined) {
+    if (
+      !Array.isArray(book.moods) ||
+      book.moods.length > 5 ||
+      book.moods.some((m) => !VALID_MOOD_IDS.has(m))
+    ) {
+      throw Error("Pilihan mood bacaan tidak valid.");
+    }
+  }
+  if (book.firstPageExcerpt !== undefined) {
+    const label = book.firstPageExcerpt.chapterLabel?.trim() || "";
+    const pages = Array.isArray(book.firstPageExcerpt.pages)
+      ? book.firstPageExcerpt.pages.map((p) => p.trim()).filter(Boolean)
+      : [];
+    if (
+      label.length < 1 ||
+      label.length > 200 ||
+      pages.length < 1 ||
+      pages.length > 10
+    ) {
+      throw Error(
+        "Cuplikan halaman pertama harus memiliki judul bab (1–200 karakter) dan 1–10 halaman.",
+      );
+    }
+  }
 }

@@ -11,8 +11,15 @@ import {
 import { toast, Toaster } from "sonner";
 import { useRouter } from "next/navigation";
 import initial from "@/lib/store/catalog.json";
-import type { State, Book, Format, OrderStatus } from "@/lib/store/types";
+import type {
+  State,
+  Book,
+  Format,
+  OrderStatus,
+  GuestOrder,
+} from "@/lib/store/types";
 import { available, isEbookPurchasable } from "@/lib/store/logic";
+import { mergeCuratedCatalog } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   loadOrders,
@@ -35,6 +42,9 @@ import {
 const KEY = "fritzoria-store-v2";
 const CART_KEY = "fritzoria-cart-v1";
 const PRIVATE_KEY = "fritzoria-private-v1";
+const WISH_KEY = "fritzoria-wish-v1";
+export const GUEST_ORDERS_KEY = "fritzoria-guest-orders-v1";
+
 const blank: State = {
   version: 2,
   profiles: [],
@@ -71,12 +81,53 @@ const blank: State = {
   bookmarks: {},
   subscribed: [],
 };
+
 type Update = (fn: (s: State) => State) => void;
 type UpdateAccount = (fn: (s: State) => State) => Promise<void>;
 type TrackingInput = { trackingNumber?: string; trackingCourier?: string };
 
 const guestEntries = <T,>(values: Record<string, T>) =>
-  Object.fromEntries(Object.entries(values).filter(([key]) => key.startsWith("guest:")));
+  Object.fromEntries(
+    Object.entries(values).filter(([key]) => key.startsWith("guest:")),
+  );
+
+function readGuestWish(): string[] {
+  try {
+    const raw = localStorage.getItem(WISH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGuestWish(list: string[]) {
+  try {
+    localStorage.setItem(WISH_KEY, JSON.stringify(list));
+  } catch {
+    /* ignore storage quota error */
+  }
+}
+
+export function loadGuestOrders(): GuestOrder[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(GUEST_ORDERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (o): o is GuestOrder =>
+            Boolean(o && typeof o === "object" && o.simulated === true && typeof o.id === "string"),
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
 
 function persistState(next: State) {
   const safe = {
@@ -123,6 +174,8 @@ const Context = createContext<{
   saveReaderProgress: (slug: string, page: number, bookmarks: number[]) => void;
   add: (slug: string, format: Format, qty?: number) => boolean;
   wish: (slug: string) => void;
+  guestOrders: GuestOrder[];
+  saveGuestOrder: (order: GuestOrder) => void;
   transition: (
     id: string,
     status: OrderStatus,
@@ -141,7 +194,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [remoteBooks, setRemoteBooks] = useState<Book[] | null>(null);
   const [booksReady, setBooksReady] = useState(false);
   const [booksError, setBooksError] = useState("");
+  const [guestOrders, setGuestOrders] = useState<GuestOrder[]>([]);
   const booksRequest = useRef(0);
+  const ref = useRef(state);
+
+  const fallbackCatalogCount = (initial as Book[]).length;
 
   const refreshBooks = useCallback(async () => {
     const request = ++booksRequest.current;
@@ -153,31 +210,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         .order("created_at", { ascending: false });
       if (request !== booksRequest.current) return;
       if (error) throw error;
-      setRemoteBooks((data as DatabaseBook[]).map(fromDatabaseBook));
-      setBooksError("");
+      const merged = mergeCuratedCatalog(
+        (data as DatabaseBook[]).map(fromDatabaseBook),
+      );
+      setRemoteBooks(merged);
+      setBooksError(
+        merged.length === 0 && fallbackCatalogCount === 0
+          ? "Katalog tidak dapat dimuat. Periksa koneksi lalu coba lagi."
+          : "",
+      );
     } catch {
-      if (request === booksRequest.current)
+      if (request === booksRequest.current) {
+        const currentFallbackCount =
+          fallbackCatalogCount + ref.current.custom.length;
         setBooksError(
-          "Katalog tidak dapat dimuat. Periksa koneksi lalu coba lagi.",
+          currentFallbackCount === 0
+            ? "Katalog tidak dapat dimuat. Periksa koneksi lalu coba lagi."
+            : "",
         );
+      }
     } finally {
       if (request === booksRequest.current) setBooksReady(true);
     }
-  }, []);
+  }, [fallbackCatalogCount]);
 
   const acceptBooks = (saved: Book[], deletedSlug?: string) => {
     ++booksRequest.current;
+    const curatedSaved = mergeCuratedCatalog(saved);
     setRemoteBooks((current) => [
       ...(current || []).filter(
         (b) =>
-          b.slug !== deletedSlug && !saved.some((next) => next.slug === b.slug),
+          b.slug !== deletedSlug &&
+          !curatedSaved.some((next) => next.slug === b.slug),
       ),
-      ...saved,
+      ...curatedSaved,
     ]);
+    setBooksError("");
     setBooksReady(true);
   };
 
-  const ref = useRef(state);
   const [ordersReady, setOrdersReady] = useState(false);
   const [ordersError, setOrdersError] = useState("");
   const ordersRequest = useRef(0);
@@ -187,7 +258,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const email = ref.current.session;
     try {
       const orders = await loadOrders(isAdmin);
-      if (ref.current.session !== email || request !== ordersRequest.current) return;
+      if (ref.current.session !== email || request !== ordersRequest.current)
+        return;
       const next = { ...ref.current, orders };
       ref.current = next;
       setState(next);
@@ -213,7 +285,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (request !== metaRequest.current) return;
       const next: State = {
         ...ref.current,
-        vouchers: vouchers && vouchers.length ? vouchers : vouchers === null ? ref.current.vouchers : [],
+        vouchers:
+          vouchers && vouchers.length
+            ? vouchers
+            : vouchers === null
+              ? ref.current.vouchers
+              : [],
         banner: banner || ref.current.banner,
         reviews: reviews !== null ? reviews : ref.current.reviews,
       };
@@ -244,6 +321,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           vouchers: previous.vouchers,
           reviews: previous.reviews.filter((r) => !r.hidden),
           cart: proposed.cart,
+          wish: readGuestWish(),
           seen: proposed.seen,
           progress: guestEntries(proposed.progress),
           bookmarks: guestEntries(proposed.bookmarks),
@@ -280,7 +358,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const next = fn(previous);
       await syncRemoteUserState(previous, next);
       if (ref.current.session !== previous.session)
-        throw new Error("Akun berubah saat menyimpan. Muat ulang dan coba lagi.");
+        throw new Error(
+          "Akun berubah saat menyimpan. Muat ulang dan coba lagi.",
+        );
       const merged = {
         ...ref.current,
         profiles: next.profiles,
@@ -321,9 +401,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [update],
   );
 
+  const saveGuestOrder = useCallback((order: GuestOrder) => {
+    setGuestOrders((current) => {
+      const next = [order, ...current.filter((item) => item.id !== order.id)].slice(
+        0,
+        50,
+      );
+      try {
+        localStorage.setItem(GUEST_ORDERS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore storage quota error */
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
+      const guestWish = readGuestWish();
       if (raw) {
         const parsed = JSON.parse(raw);
         if (
@@ -341,16 +437,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           const next = {
             ...blank,
             cart,
+            wish: guestWish,
             seen: Array.isArray(parsed.seen) ? parsed.seen : [],
-            progress: guestEntries((parsed.progress || {}) as Record<string, number>),
+            progress: guestEntries(
+              (parsed.progress || {}) as Record<string, number>,
+            ),
             bookmarks: guestEntries(
               (parsed.bookmarks || {}) as Record<string, number[]>,
             ),
           };
           ref.current = next;
           queueMicrotask(() => setState(next));
-          localStorage.setItem(KEY, JSON.stringify(next));
-        } else toast.info("Data lama tidak kompatibel. Sesi baru digunakan.");
+          persistState(next);
+        } else {
+          toast.info("Data lama tidak kompatibel. Sesi baru digunakan.");
+        }
+      } else if (guestWish.length > 0) {
+        const next = { ...blank, wish: guestWish };
+        ref.current = next;
+        queueMicrotask(() => setState(next));
+      }
+      const initialGuestOrders = loadGuestOrders();
+      if (initialGuestOrders.length > 0) {
+        queueMicrotask(() => setGuestOrders(initialGuestOrders));
       }
     } catch {
       toast.error("Data lokal tidak dapat dibaca. Sesi baru digunakan.");
@@ -376,13 +485,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               },
               bookmarks: {
                 ...ref.current.bookmarks,
-                ...guestEntries((n.bookmarks || {}) as Record<string, number[]>),
+                ...guestEntries(
+                  (n.bookmarks || {}) as Record<string, number[]>,
+                ),
               },
             };
             ref.current = next;
             setState(next);
           }
         } catch {}
+      } else if (e.key === WISH_KEY && !ref.current.session) {
+        const next = { ...ref.current, wish: readGuestWish() };
+        ref.current = next;
+        setState(next);
+      } else if (e.key === GUEST_ORDERS_KEY) {
+        setGuestOrders(loadGuestOrders());
       }
     };
     window.addEventListener("storage", sync);
@@ -392,12 +509,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       let privateState: Partial<State> = {};
       if (email && current.session !== email) {
         try {
-          const saved = JSON.parse(sessionStorage.getItem(PRIVATE_KEY) || "null");
+          const saved = JSON.parse(
+            sessionStorage.getItem(PRIVATE_KEY) || "null",
+          );
           if (saved?.email === email)
             privateState = {
               progress: saved.progress || {},
               bookmarks: saved.bookmarks || {},
-              subscribed: Array.isArray(saved.subscribed) ? saved.subscribed : [],
+              subscribed: Array.isArray(saved.subscribed)
+                ? saved.subscribed
+                : [],
             };
         } catch {}
       }
@@ -410,6 +531,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               vouchers: current.vouchers,
               reviews: current.reviews,
               cart: current.cart,
+              wish: email ? [] : readGuestWish(),
               seen: current.seen,
               progress: guestEntries(current.progress),
               bookmarks: guestEntries(current.bookmarks),
@@ -514,8 +636,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const all = (s: State): Book[] =>
     remoteBooks !== null
       ? remoteBooks
-      : [...(initial as Book[]), ...s.custom].map(
-          (b) => s.overrides[b.slug] || b,
+      : mergeCuratedCatalog(
+          [...(initial as Book[]), ...s.custom].map(
+            (b) => s.overrides[b.slug] || b,
+          ),
         );
   const books = all(state);
 
@@ -527,11 +651,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return false;
     }
     if (b.preorder) {
-      toast.info("Pembelian preorder belum tersedia. Pilih buku yang siap kirim.");
+      toast.info(
+        "Pembelian preorder belum tersedia. Pilih buku yang siap kirim.",
+      );
       return false;
     }
     if (format === "ebook" && !isEbookPurchasable(b)) {
-      toast.info("Pembelian e-book belum tersedia untuk judul ini. Pilih buku fisik yang tersedia.");
+      toast.info(
+        "Pembelian e-book belum tersedia untuk judul ini. Pilih buku fisik yang tersedia.",
+      );
       return false;
     }
     if (!available(b, format)) {
@@ -568,6 +696,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const wish = (slug: string) => {
     const saved = ref.current.wish.includes(slug);
+    if (!ref.current.session) {
+      const nextWish = saved
+        ? ref.current.wish.filter((x) => x !== slug)
+        : [...ref.current.wish, slug];
+      writeGuestWish(nextWish);
+      const next = { ...ref.current, wish: nextWish };
+      ref.current = next;
+      setState(next);
+      toast.success(
+        saved ? "Buku dihapus dari wishlist" : "Buku disimpan ke wishlist",
+      );
+      return;
+    }
     void updateAccount((s) => ({
       ...s,
       wish: saved ? s.wish.filter((x) => x !== slug) : [...s.wish, slug],
@@ -607,7 +748,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           trackingCourier: tracking?.trackingCourier?.trim(),
         });
       }
-      await Promise.all([refreshOrders(), refreshBooks(), refreshStoreMeta()]);
+      await Promise.all([
+        refreshOrders(),
+        refreshBooks(),
+        refreshStoreMeta(),
+      ]);
       toast.success(`Pesanan: ${status}`);
       return true;
     } catch (error) {
@@ -645,6 +790,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         saveReaderProgress,
         add,
         wish,
+        guestOrders,
+        saveGuestOrder,
         transition,
       }}
     >

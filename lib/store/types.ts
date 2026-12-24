@@ -1,3 +1,15 @@
+export type ReadingMoodId =
+  | 'akhir-pekan'
+  | 'kontemplatif'
+  | 'reflektif'
+  | 'malam-hujan'
+  | 'eksplorasi';
+
+export type BookExcerpt = {
+  chapterLabel: string;
+  pages: string[];
+};
+
 export type Book = {
   id?: string;
   slug: string;
@@ -24,6 +36,8 @@ export type Book = {
   hidden?: boolean;
   preorder?: boolean;
   releaseDate?: string;
+  moods?: ReadingMoodId[];
+  firstPageExcerpt?: BookExcerpt;
 };
 export type Format = 'fisik' | 'ebook';
 export type Line = { slug: string; format: Format; qty: number };
@@ -68,6 +82,9 @@ export type Order = {
   paymentUrl?: string;
   paymentExpiresAt?: string;
   paymentSetupError?: string;
+};
+export type GuestOrder = Order & {
+  simulated: true;
 };
 export type Review = { id: string; bookId?: string; userId?: string; email: string; name: string; slug: string; rating: number; text: string; date: string; hidden?: boolean };
 export type Ticket = { id: string; name: string; email: string; topic: string; message: string; status: string };

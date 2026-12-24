@@ -31,3 +31,20 @@ test('preorder accepts real dates and rejects missing or impossible dates', () =
   assert.throws(() => validateBook({ ...book, preorder: true }));
   assert.throws(() => validateBook({ ...book, preorder: true, releaseDate: '2026-02-30' }));
 });
+
+test('database mapping preserves moods and first_page_excerpt from Supabase rows', () => {
+  const enriched = fromDatabaseBook({
+    ...row,
+    moods: ['reflektif', 'malam-hujan', 'invalid-ignored'],
+    first_page_excerpt: {
+      chapterLabel: 'Bab 1',
+      pages: ['Halaman pembuka buku uji untuk verifikasi database.'],
+    },
+  });
+  assert.deepEqual(enriched.moods, ['reflektif', 'malam-hujan']);
+  assert.equal(enriched.firstPageExcerpt?.chapterLabel, 'Bab 1');
+  assert.equal(enriched.firstPageExcerpt?.pages.length, 1);
+  assert.doesNotThrow(() => validateBook(enriched));
+  assert.throws(() => validateBook({ ...enriched, moods: ['unknown-mood'] }));
+  assert.throws(() => validateBook({ ...enriched, firstPageExcerpt: { chapterLabel: '', pages: [] } }));
+});

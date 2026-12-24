@@ -1,0 +1,719 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test, { after, before } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
+
+import { cartError, isEbookPurchasable, totals } from "../lib/store/logic.ts";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const catalog = JSON.parse(
+  fs.readFileSync(path.join(root, "lib/store/catalog.json"), "utf8"),
+);
+
+const SLOP_PATTERNS = [
+  /book title\s*\d+/i,
+  /\bjohn doe\b/i,
+  /\bjane doe\b/i,
+  /lorem ipsum/i,
+  /sample book/i,
+  /belum terverifikasi/i,
+];
+
+let vite;
+let readingMeta;
+let READING_MOODS;
+let getBookExcerpt;
+let getBookMoods;
+let getBookPages;
+let getReadingEstimate;
+let mergeCuratedCatalog;
+let mergeCuratedMetadata;
+let recommendBooksByMood;
+let previewRoute;
+let recommendationsRoute;
+let simulateCheckoutRoute;
+
+before(async () => {
+  vite = await createServer({
+    appType: "custom",
+    configFile: false,
+    root,
+    resolve: { alias: { "@": root } },
+    server: { middlewareMode: true },
+  });
+  readingMeta = await vite.ssrLoadModule("/lib/store/reading-meta.ts");
+  ({
+    READING_MOODS,
+    getBookExcerpt,
+    getBookMoods,
+    getBookPages,
+    getReadingEstimate,
+    mergeCuratedCatalog,
+    mergeCuratedMetadata,
+    recommendBooksByMood,
+  } = readingMeta);
+  previewRoute = await vite.ssrLoadModule("/app/api/books/[slug]/preview/route.ts");
+  recommendationsRoute = await vite.ssrLoadModule(
+    "/app/api/books/recommendations/route.ts",
+  );
+  simulateCheckoutRoute = await vite.ssrLoadModule(
+    "/app/api/checkout/simulate/route.ts",
+  );
+});
+
+after(async () => {
+  await vite?.close();
+});
+
+test("all 60 curated books have complete literary metadata and zero placeholder slop", () => {
+  const validMoodIds = new Set(READING_MOODS.map((m) => m.id));
+  assert.equal(catalog.length, 60);
+  assert.equal(READING_MOODS.length, 5);
+
+  for (const book of catalog) {
+    assert.ok(
+      Number.isInteger(book.pages) && book.pages > 0,
+      `${book.slug} must have integer pages > 0`,
+    );
+    assert.equal(
+      typeof book.publisher,
+      "string",
+      `${book.slug} must have publisher`,
+    );
+    assert.ok(
+      book.publisher.trim().length >= 2,
+      `${book.slug} publisher must be non-empty`,
+    );
+    assert.match(
+      String(book.year || ""),
+      /^\d{4}$/,
+      `${book.slug} must have 4-digit publication year`,
+    );
+    assert.ok(
+      typeof book.language === "string" &&
+        book.language.trim().length > 0 &&
+        book.language !== "Belum terverifikasi",
+      `${book.slug} language must be verified`,
+    );
+
+    assert.ok(
+      Array.isArray(book.moods) &&
+        book.moods.length >= 1 &&
+        book.moods.length <= 3,
+      `${book.slug} must have 1..3 moods`,
+    );
+    for (const mood of book.moods) {
+      assert.ok(
+        validMoodIds.has(mood),
+        `${book.slug} has unknown mood "${mood}"`,
+      );
+    }
+
+    assert.ok(
+      book.firstPageExcerpt &&
+        typeof book.firstPageExcerpt.chapterLabel === "string" &&
+        book.firstPageExcerpt.chapterLabel.trim().length > 0,
+      `${book.slug} must have firstPageExcerpt.chapterLabel`,
+    );
+    assert.ok(
+      Array.isArray(book.firstPageExcerpt.pages) &&
+        book.firstPageExcerpt.pages.length >= 1,
+      `${book.slug} must have at least 1 excerpt page`,
+    );
+    for (const pageText of book.firstPageExcerpt.pages) {
+      assert.ok(
+        typeof pageText === "string" && pageText.trim().length >= 40,
+        `${book.slug} excerpt page must contain literary prose`,
+      );
+    }
+
+    const haystack = [
+      book.title,
+      book.author,
+      book.publisher,
+      book.language,
+      book.summary,
+      book.firstPageExcerpt.chapterLabel,
+      ...book.firstPageExcerpt.pages,
+    ].join(" ");
+    for (const pattern of SLOP_PATTERNS) {
+      assert.equal(
+        pattern.test(haystack),
+        false,
+        `${book.slug} matched forbidden placeholder pattern ${pattern}`,
+      );
+    }
+  }
+});
+
+test("getReadingEstimate computes deterministic reading durations and spine thickness tiers", () => {
+  const thin = getReadingEstimate({ pages: 120, category: "Komik & Manga" });
+  assert.equal(thin.pages, 120);
+  assert.equal(thin.minutes, 120);
+  assert.equal(thin.thicknessTier, "tipis");
+  assert.equal(thin.thicknessLabel, "Tipis & Ringkas");
+  assert.equal(thin.spineBars, 1);
+  assert.match(thin.hoursText, /^±2 jam/);
+
+  const boundary180 = getReadingEstimate({ pages: 180, category: "Sastra" });
+  assert.equal(boundary180.spineBars, 1);
+  assert.equal(boundary180.thicknessTier, "tipis");
+
+  const medium = getReadingEstimate({ pages: 320, category: "Novel Indonesia" });
+  assert.equal(medium.spineBars, 2);
+  assert.equal(medium.thicknessTier, "sedang");
+  assert.equal(medium.thicknessLabel, "Sedang & Pas");
+
+  const thick = getReadingEstimate({ pages: 480, category: "Novel Indonesia" });
+  assert.equal(thick.spineBars, 3);
+  assert.equal(thick.thicknessTier, "tebal");
+  assert.equal(thick.thicknessLabel, "Tebal & Imersif");
+
+  const marathon = getReadingEstimate({ pages: 481, category: "Sejarah & Filsafat" });
+  assert.equal(marathon.spineBars, 4);
+  assert.equal(marathon.thicknessTier, "maraton");
+  assert.equal(marathon.thicknessLabel, "Edisi Maraton");
+
+  // Minimum floor & category speed differentiation
+  const tiny = getReadingEstimate({ pages: 5, category: "Anak" });
+  assert.equal(tiny.pages, 5);
+  assert.equal(tiny.minutes, 15);
+
+  const comicPace = getReadingEstimate({ pages: 240, category: "Komik & Manga" });
+  const techPace = getReadingEstimate({ pages: 240, category: "Teknologi" });
+  assert.ok(techPace.minutes > comicPace.minutes);
+
+  // Fallback page count when pages omitted
+  assert.equal(getBookPages({ pages: undefined, category: "Anak" }), 32);
+  assert.equal(getBookPages({ pages: 0, category: "Teknologi" }), 280);
+});
+
+test("getBookMoods and getBookExcerpt handle explicit, fallback, Indonesian and English books", () => {
+  assert.deepEqual(
+    getBookMoods({
+      moods: ["reflektif", "reflektif", "malam-hujan"],
+      category: "Teknologi",
+      title: "X",
+      summary: "Y",
+    }),
+    ["reflektif", "malam-hujan"],
+  );
+
+  assert.deepEqual(
+    getBookMoods({
+      moods: [],
+      category: "Novel Indonesia",
+      title: "Misteri Rumah Kosong",
+      summary: "Rahasia gelap di balik pintu tua.",
+    }),
+    ["malam-hujan", "reflektif"],
+  );
+
+  assert.deepEqual(
+    getBookMoods({
+      moods: undefined,
+      category: "Kategori Lain",
+      title: "Judul",
+      summary: "Ringkas",
+    }),
+    ["akhir-pekan"],
+  );
+
+  const englishFallback = getBookExcerpt({
+    slug: "custom-english-book",
+    title: "Quiet Harbor",
+    author: "A. Reader",
+    category: "Sastra",
+    language: "Inggris",
+    cover: "/covers/laut-bercerita.webp",
+    source: "https://example.com/quiet-harbor",
+    summary: "An unhurried study of coastal memory and letters.",
+    price: 110000,
+    originalPrice: 110000,
+    stock: 4,
+    added: 1,
+  });
+  assert.match(englishFallback.chapterLabel, /Chapter One/);
+  assert.equal(englishFallback.pages.length, 2);
+  assert.match(englishFallback.pages[0], /Quiet Harbor/);
+
+  const curatedBySlugFallback = getBookExcerpt({
+    ...catalog[0],
+    firstPageExcerpt: undefined,
+  });
+  assert.equal(
+    curatedBySlugFallback.chapterLabel,
+    catalog[0].firstPageExcerpt.chapterLabel,
+  );
+});
+
+test("mergeCuratedMetadata & mergeCuratedCatalog preserve DB commercial fields while backfilling metadata", () => {
+  const dbRow = {
+    id: "db-1",
+    slug: "laut-bercerita",
+    title: "Laut Bercerita (Edisi DB)",
+    author: "Leila S. Chudori",
+    category: "Novel Indonesia",
+    language: "Belum terverifikasi",
+    isbn: undefined,
+    publisher: undefined,
+    pages: undefined,
+    year: undefined,
+    cover: "/covers/laut-bercerita.webp",
+    source: "https://www.gramedia.com/products/laut-bercerita",
+    summary: "Ringkasan DB.",
+    price: 145000,
+    originalPrice: 160000,
+    stock: 3,
+    ebookPrice: 55000,
+    readable: true,
+    readerPath: "laut-bercerita/full.txt",
+    featured: false,
+    added: 99,
+    hidden: false,
+    preorder: true,
+    releaseDate: "2027-01-15",
+  };
+
+  const merged = mergeCuratedMetadata(dbRow);
+  // Commercial / availability fields strictly preserved from DB
+  assert.equal(merged.id, "db-1");
+  assert.equal(merged.title, "Laut Bercerita (Edisi DB)");
+  assert.equal(merged.price, 145000);
+  assert.equal(merged.originalPrice, 160000);
+  assert.equal(merged.stock, 3);
+  assert.equal(merged.ebookPrice, 55000);
+  assert.equal(merged.readable, true);
+  assert.equal(merged.readerPath, "laut-bercerita/full.txt");
+  assert.equal(merged.featured, false);
+  assert.equal(merged.preorder, true);
+  assert.equal(merged.releaseDate, "2027-01-15");
+
+  // Curated metadata backfilled
+  assert.equal(merged.language, "Indonesia");
+  assert.equal(merged.pages, 400);
+  assert.equal(merged.publisher, "Kepustakaan Populer Gramedia");
+  assert.equal(merged.year, "2017");
+  assert.deepEqual(merged.moods, ["reflektif", "malam-hujan"]);
+  assert.ok(merged.firstPageExcerpt?.pages?.length >= 2);
+
+  // Unknown slugs pass through untouched; verified DB language is kept
+  const customBook = {
+    ...dbRow,
+    slug: "buku-kustom-eksternal",
+    language: "Jepang",
+  };
+  assert.deepEqual(mergeCuratedCatalog([customBook])[0], customBook);
+});
+
+test("recommendBooksByMood respects hidden flag, mood, quick/deep duration, and limit bounds", () => {
+  const hiddenMalam = {
+    ...catalog[0],
+    slug: "hidden-malam",
+    hidden: true,
+    moods: ["malam-hujan"],
+  };
+  const augmented = [...catalog, hiddenMalam];
+
+  const quickWeekend = recommendBooksByMood(
+    augmented,
+    "akhir-pekan",
+    "quick",
+    5,
+  );
+  assert.ok(quickWeekend.length >= 1 && quickWeekend.length <= 5);
+  for (const b of quickWeekend) {
+    assert.notEqual(b.hidden, true);
+    assert.ok(getBookMoods(b).includes("akhir-pekan"));
+    assert.ok(getReadingEstimate(b).minutes <= 210);
+  }
+
+  const deepMalam = recommendBooksByMood(augmented, "malam-hujan", "deep", 8);
+  assert.ok(deepMalam.length >= 1 && deepMalam.length <= 8);
+  assert.equal(
+    deepMalam.some((b) => b.slug === "hidden-malam"),
+    false,
+  );
+  for (const b of deepMalam) {
+    assert.ok(getBookMoods(b).includes("malam-hujan"));
+    assert.ok(getReadingEstimate(b).minutes > 210);
+  }
+
+  assert.equal(recommendBooksByMood(catalog, "all", "all", 99).length, 24);
+  assert.equal(recommendBooksByMood(catalog, "all", "all", -5).length, 1);
+  assert.equal(recommendBooksByMood(catalog, "all", "all", 0).length, 6);
+});
+
+test("hardened cartError rejects duplicate (slug, format) pairs and non-purchasable e-books", () => {
+  const baseBook = catalog.find((b) => b.slug === "laut-bercerita");
+  assert.ok(baseBook);
+
+  // Duplicate physical line rejected
+  assert.match(
+    cartError(
+      [
+        { slug: "laut-bercerita", format: "fisik", qty: 1 },
+        { slug: "laut-bercerita", format: "fisik", qty: 2 },
+      ],
+      catalog,
+    ),
+    /duplikat/i,
+  );
+
+  // E-book with ebookPrice but readable !== true is rejected
+  assert.equal(isEbookPurchasable(baseBook), false);
+  assert.match(
+    cartError([{ slug: "laut-bercerita", format: "ebook", qty: 1 }], catalog),
+    /E-book/i,
+  );
+
+  // Readable e-book allowed both solo and paired with physical copy of same slug
+  const readableCatalog = catalog.map((b) =>
+    b.slug === "laut-bercerita" ? { ...b, readable: true } : b,
+  );
+  assert.equal(
+    cartError(
+      [
+        { slug: "laut-bercerita", format: "fisik", qty: 1 },
+        { slug: "laut-bercerita", format: "ebook", qty: 1 },
+      ],
+      readableCatalog,
+    ),
+    "",
+  );
+
+  // Duplicate ebook line rejected
+  assert.match(
+    cartError(
+      [
+        { slug: "laut-bercerita", format: "ebook", qty: 1 },
+        { slug: "laut-bercerita", format: "ebook", qty: 1 },
+      ],
+      readableCatalog,
+    ),
+    /duplikat/i,
+  );
+});
+
+async function withMockedEnvAndFetch(envOverrides, fetchImpl, fn) {
+  const prevEnv = {};
+  for (const [k, v] of Object.entries(envOverrides)) {
+    prevEnv[k] = process.env[k];
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  const prevFetch = globalThis.fetch;
+  if (fetchImpl) globalThis.fetch = fetchImpl;
+  try {
+    return await fn();
+  } finally {
+    globalThis.fetch = prevFetch;
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+
+test("GET /api/books/[slug]/preview returns 200, 400, 404 and falls back cleanly on Supabase error", async () => {
+  const badRes = await previewRoute.GET(
+    new Request("http://127.0.0.1/api/books/Bad_Slug!/preview"),
+    { params: Promise.resolve({ slug: "Bad_Slug!" }) },
+  );
+  assert.equal(badRes.status, 400);
+
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: undefined,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined,
+    },
+    null,
+    async () => {
+      const missingRes = await previewRoute.GET(
+        new Request("http://127.0.0.1/api/books/tidak-ada-sama-sekali/preview"),
+        { params: Promise.resolve({ slug: "tidak-ada-sama-sekali" }) },
+      );
+      assert.equal(missingRes.status, 404);
+
+      const okRes = await previewRoute.GET(
+        new Request("http://127.0.0.1/api/books/laut-bercerita/preview"),
+        { params: Promise.resolve({ slug: "laut-bercerita" }) },
+      );
+      assert.equal(okRes.status, 200);
+      assert.equal(okRes.headers.get("cache-control"), "public, max-age=60");
+      const data = await okRes.json();
+      assert.equal(data.slug, "laut-bercerita");
+      assert.equal(data.publisher, "Kepustakaan Populer Gramedia");
+      assert.equal(data.year, "2017");
+      assert.ok(data.readingEstimate.pages === 400);
+      assert.ok(data.readingEstimate.spineBars === 3);
+      assert.ok(Array.isArray(data.moods) && data.moods.length >= 1);
+      assert.ok(data.excerpt.chapterLabel.length > 0);
+      assert.ok(data.excerpt.pages.length >= 2);
+    },
+  );
+
+  // Supabase network outage fallback still serves curated preview
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://down.supabase.test",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+    },
+    async () => {
+      throw new Error("Simulated network outage");
+    },
+    async () => {
+      const fallbackRes = await previewRoute.GET(
+        new Request("http://127.0.0.1/api/books/laut-bercerita/preview"),
+        { params: Promise.resolve({ slug: "laut-bercerita" }) },
+      );
+      assert.equal(fallbackRes.status, 200);
+      const body = await fallbackRes.json();
+      assert.equal(body.slug, "laut-bercerita");
+    },
+  );
+});
+
+test("GET /api/books/recommendations returns 200 with estimates and 400 on invalid params", async () => {
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: undefined,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined,
+    },
+    null,
+    async () => {
+      for (const badQuery of [
+        "?mood=tidak-valid",
+        "?duration=kilat",
+        "?limit=0",
+        "?limit=25",
+        "?limit=abc",
+      ]) {
+        const res = await recommendationsRoute.GET(
+          new Request(`http://127.0.0.1/api/books/recommendations${badQuery}`),
+        );
+        assert.equal(res.status, 400, `Expected 400 for ${badQuery}`);
+      }
+
+      const res = await recommendationsRoute.GET(
+        new Request(
+          "http://127.0.0.1/api/books/recommendations?mood=malam-hujan&duration=deep&limit=4",
+        ),
+      );
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("cache-control"), "public, max-age=60");
+      const data = await res.json();
+      assert.equal(data.mood, "malam-hujan");
+      assert.equal(data.duration, "deep");
+      assert.equal(data.moods.length, 5);
+      assert.ok(data.books.length >= 1 && data.books.length <= 4);
+      for (const b of data.books) {
+        assert.ok(b.resolvedMoods.includes("malam-hujan"));
+        assert.ok(b.readingEstimate.minutes > 210);
+      }
+    },
+  );
+});
+
+test("POST /api/checkout/simulate validates physical, ebook-only, vouchers, and bad inputs", async () => {
+  const post = (payload) =>
+    simulateCheckoutRoute.POST(
+      new Request("http://127.0.0.1/api/checkout/simulate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: undefined,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined,
+    },
+    null,
+    async () => {
+      // Invalid address / postal / courier / duplicate lines / unavailable ebook
+      const invalidCases = [
+        {
+          name: "A",
+          phone: "08123456789",
+          street: "Jl. Mawar No. 10",
+          city: "Bandung",
+          province: "Jawa Barat",
+          postal: "40115",
+          courier: "Reguler",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [{ slug: "laut-bercerita", format: "fisik", qty: 1 }],
+        },
+        {
+          name: "Nadia Putri",
+          phone: "08123456789",
+          street: "Pendek",
+          city: "Bandung",
+          province: "Jawa Barat",
+          postal: "40115",
+          courier: "Reguler",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [{ slug: "laut-bercerita", format: "fisik", qty: 1 }],
+        },
+        {
+          name: "Nadia Putri",
+          phone: "08123456789",
+          street: "Jl. Mawar No. 10",
+          city: "Bandung",
+          province: "Jawa Barat",
+          postal: "4011",
+          courier: "Reguler",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [{ slug: "laut-bercerita", format: "fisik", qty: 1 }],
+        },
+        {
+          name: "Nadia Putri",
+          phone: "08123456789",
+          street: "Jl. Mawar No. 10",
+          city: "Bandung",
+          province: "Jawa Barat",
+          postal: "40115",
+          courier: "Kilat",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [{ slug: "laut-bercerita", format: "fisik", qty: 1 }],
+        },
+        {
+          name: "Nadia Putri",
+          phone: "08123456789",
+          street: "Jl. Mawar No. 10",
+          city: "Bandung",
+          province: "Jawa Barat",
+          postal: "40115",
+          courier: "Reguler",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [
+            { slug: "laut-bercerita", format: "fisik", qty: 1 },
+            { slug: "laut-bercerita", format: "fisik", qty: 1 },
+          ],
+        },
+        {
+          name: "Nadia Putri",
+          phone: "08123456789",
+          paymentMethod: "QRIS (Simulasi)",
+          lines: [{ slug: "laut-bercerita", format: "ebook", qty: 1 }],
+        },
+      ];
+
+      for (const payload of invalidCases) {
+        const res = await post(payload);
+        assert.equal(res.status, 400, `Expected 400 for ${JSON.stringify(payload)}`);
+      }
+
+      // Valid physical checkout with BACA10 voucher
+      const physicalRes = await post({
+        name: "Nadia Putri",
+        phone: "081234567890",
+        street: "Jalan Diponegoro No. 42",
+        city: "Bandung",
+        province: "Jawa Barat",
+        postal: "40115",
+        courier: "Reguler",
+        paymentMethod: "QRIS (Simulasi)",
+        voucherCode: "BACA10",
+        note: "Bungkus kertas kraft.",
+        lines: [{ slug: "laut-bercerita", format: "fisik", qty: 2 }],
+      });
+      assert.equal(physicalRes.status, 201);
+      const { order } = await physicalRes.json();
+      assert.match(order.id, /^FR-SIM-/);
+      assert.equal(order.simulated, true);
+      assert.equal(order.status, "Diproses");
+      assert.equal(order.voucher, "BACA10");
+      const expected = totals(
+        [{ slug: "laut-bercerita", format: "fisik", qty: 2 }],
+        catalog,
+        { code: "BACA10", percent: 10, max: 30000, min: 150000, active: true, description: "" },
+        "Reguler",
+      );
+      assert.equal(order.subtotal, expected.subtotal);
+      assert.equal(order.discount, expected.discount);
+      assert.equal(order.shipping, expected.shipping);
+      assert.equal(order.total, expected.total);
+      assert.equal(order.address.postal, "40115");
+
+      // COD (Simulasi) sets status "Menunggu pembayaran"
+      const codRes = await post({
+        name: "Nadia Putri",
+        phone: "081234567890",
+        street: "Jalan Diponegoro No. 42",
+        city: "Bandung",
+        province: "Jawa Barat",
+        postal: "40115",
+        courier: "Ekspres",
+        paymentMethod: "COD (Simulasi)",
+        lines: [{ slug: "laut-bercerita", format: "fisik", qty: 1 }],
+      });
+      assert.equal(codRes.status, 201);
+      const codData = await codRes.json();
+      assert.equal(codData.order.status, "Menunggu pembayaran");
+      assert.equal(codData.order.shipping, 30000);
+    },
+  );
+
+  // Ebook-only checkout when a book is readable via Supabase: 201 without address, 400 on COD
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://mock.supabase.test",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_mock",
+    },
+    async (input) => {
+      const u = new URL(typeof input === "string" ? input : input.url);
+      if (u.pathname === "/rest/v1/books") {
+        return Response.json([
+          {
+            id: "eb-1",
+            slug: "laut-bercerita",
+            title: "Laut Bercerita",
+            author: "Leila S. Chudori",
+            category: "Novel Indonesia",
+            language: "Indonesia",
+            cover_url: "/covers/laut-bercerita.webp",
+            source_url: "https://www.gramedia.com/products/laut-bercerita",
+            summary: "Novel tentang persahabatan dan perjuangan.",
+            physical_price: 92000,
+            original_price: 115000,
+            stock: 10,
+            ebook_price: 64000,
+            reader_path: "laut-bercerita/sample.txt",
+            featured: true,
+            hidden: false,
+            preorder: false,
+            created_at: "2026-09-10T00:00:00Z",
+          },
+        ]);
+      }
+      return Response.json(null);
+    },
+    async () => {
+      const codEbookRes = await post({
+        name: "Raka Mahendra",
+        phone: "081234567890",
+        paymentMethod: "COD (Simulasi)",
+        lines: [{ slug: "laut-bercerita", format: "ebook", qty: 1 }],
+      });
+      assert.equal(codEbookRes.status, 400);
+
+      const ebookRes = await post({
+        name: "Raka Mahendra",
+        phone: "081234567890",
+        paymentMethod: "Transfer Bank (Simulasi)",
+        lines: [{ slug: "laut-bercerita", format: "ebook", qty: 1 }],
+      });
+      assert.equal(ebookRes.status, 201);
+      const { order } = await ebookRes.json();
+      assert.equal(order.simulated, true);
+      assert.equal(order.shipping, 0);
+      assert.equal(order.courier, "Pengiriman Digital");
+      assert.equal(order.total, 64000);
+      assert.equal(order.address, undefined);
+    },
+  );
+});

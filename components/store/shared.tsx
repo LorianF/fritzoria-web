@@ -209,14 +209,10 @@ export function Cover({
       src={book.cover}
       alt={`Sampul ${book.title}`}
       width={300}
-      height={400}
+      height={450}
       unoptimized={!book.cover.startsWith("/") || book.cover.startsWith("//")}
       className={className}
-      style={
-        book.cover.endsWith("/laut-bercerita.webp")
-          ? { aspectRatio: "2 / 3", objectFit: "cover" }
-          : undefined
-      }
+      style={{ aspectRatio: "2 / 3", objectFit: "cover", objectPosition: "center" }}
       onError={() => setFail(true)}
     />
   );

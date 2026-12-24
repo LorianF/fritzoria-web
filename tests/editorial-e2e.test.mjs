@@ -1,0 +1,465 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import test, { after, before } from "node:test";
+import { chromium } from "@playwright/test";
+import { books } from "./qa-fixtures.mjs";
+
+const base = "http://127.0.0.1:5181";
+let server;
+let browser;
+let logs = "";
+
+before(async () => {
+  server = spawn(
+    process.execPath,
+    [
+      "--import",
+      "./tests/qa-server-fixture.mjs",
+      "node_modules/next/dist/bin/next",
+      "start",
+      "--hostname",
+      "127.0.0.1",
+      "--port",
+      "5181",
+    ],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    },
+  );
+  server.stdout.on("data", (b) => {
+    logs += b;
+  });
+  server.stderr.on("data", (b) => {
+    logs += b;
+  });
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(base)).ok) break;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.equal(server.exitCode, null, logs);
+  browser = await chromium.launch({ channel: "msedge", headless: true });
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+async function openGuestContext() {
+  const context = await browser.newContext();
+  await context.route("**/*", async (route) => {
+    const u = new URL(route.request().url());
+    if (u.origin === base) return route.continue();
+    if (!u.pathname.startsWith("/rest/v1/") && !u.pathname.startsWith("/auth/v1/")) {
+      return route.abort();
+    }
+    if (u.pathname.endsWith("/books")) {
+      return route.fulfill({ json: books });
+    }
+    if (u.pathname.endsWith("/categories")) {
+      return route.fulfill({
+        json: [...new Set(books.map((b) => b.category))].map((name, i) => ({
+          id: String(i),
+          name,
+        })),
+      });
+    }
+    if (u.pathname.endsWith("/vouchers")) {
+      return route.fulfill({
+        json: [
+          {
+            id: "v-baca10",
+            code: "BACA10",
+            percent: 10,
+            max_discount: 30000,
+            min_subtotal: 150000,
+            quota: null,
+            used_count: 0,
+            active: true,
+            description: "Hemat 10%, maksimal Rp30.000. Minimum belanja Rp150.000.",
+            expires_at: null,
+          },
+        ],
+      });
+    }
+    if (u.pathname.endsWith("/store_settings")) {
+      return route.fulfill({
+        json: { value: "Buku yang tepat, untuk setiap babak hidup." },
+      });
+    }
+    return route.fulfill({ json: [] });
+  });
+  return context;
+}
+
+function attachTelemetry(page) {
+  const consoleErrors = [];
+  const pageErrors = [];
+  const server5xx = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("response", (res) => {
+    if (res.url().startsWith(base) && res.status() >= 500) {
+      server5xx.push(`${res.status()} ${res.url()}`);
+    }
+  });
+  return { consoleErrors, pageErrors, server5xx };
+}
+
+async function assertEditorialDesign(page, url) {
+  await page.goto(url);
+  await page.locator("main h1").waitFor();
+  await page
+    .locator(".cover-surface img, .hero-book-frame img, .product-cover img")
+    .first()
+    .waitFor();
+  const audit = await page.evaluate(() => {
+    const bodyStyle = getComputedStyle(document.body);
+    const heading = document.querySelector("main h1");
+    const headingFont = heading ? getComputedStyle(heading).fontFamily : "";
+
+    const titleNodes = [
+      ...document.querySelectorAll(
+        ".book-title, .hero-book-title, .cart-title, .look-inside-title",
+      ),
+    ];
+    const bookTitleFonts = titleNodes.map((el) => getComputedStyle(el).fontFamily);
+
+    const uiEl = document.querySelector(
+      "button, .price, .book-author, .site-nav a",
+    );
+    const uiFont = uiEl ? getComputedStyle(uiEl).fontFamily : "";
+
+    const slopTextMatch =
+      /(book title\s*\d+|john doe|jane doe|belum terverifikasi)/i.test(
+        document.body.innerText,
+      );
+
+    const navyBleed = [
+      ...document.querySelectorAll(
+        "body, header, main, .panel, .book-card, .mood-curator, .spotlight-spread, .purchase-box, .order-summary",
+      ),
+    ]
+      .filter((el) => {
+        const s = getComputedStyle(el);
+        return (
+          s.backgroundColor === "rgb(16, 42, 67)" ||
+          s.backgroundColor === "rgb(18, 43, 67)" ||
+          s.color === "rgb(16, 42, 67)"
+        );
+      })
+      .map((el) => el.className || el.tagName);
+
+    const gradientViolations = [
+      ...document.querySelectorAll(
+        ".home-hero, .book-card, .panel, .mood-curator, .spotlight-spread",
+      ),
+    ]
+      .filter((el) => {
+        const bgImg = getComputedStyle(el).backgroundImage || "";
+        return /gradient\(/i.test(bgImg);
+      })
+      .map((el) => el.className || el.tagName);
+
+    const glassViolations = [
+      ...document.querySelectorAll(".book-card, .surface, .panel, .order-summary"),
+    ]
+      .filter((el) => {
+        const bf = getComputedStyle(el).backdropFilter || "";
+        return bf !== "" && bf !== "none";
+      })
+      .map((el) => el.className || el.tagName);
+
+    const infiniteAnimations = [...document.querySelectorAll("main *")]
+      .filter((el) => {
+        const s = getComputedStyle(el);
+        return (
+          s.animationName !== "none" && s.animationIterationCount === "infinite"
+        );
+      })
+      .map((el) => el.className || el.tagName);
+
+    const coverImgs = [
+      ...document.querySelectorAll(
+        ".cover-surface img, .hero-book-frame img, .spotlight-cover img, .product-cover img, .cart-row img, .checkout-summary-item img",
+      ),
+    ]
+      .map((img) => {
+        const rect = img.getBoundingClientRect();
+        return {
+          alt: img.getAttribute("alt") || "",
+          w: rect.width,
+          h: rect.height,
+          ratio: rect.height > 0 ? rect.width / rect.height : 0,
+        };
+      })
+      .filter((item) => item.w > 0 && item.h > 0);
+
+    const badImgRatios = coverImgs.filter(
+      (item) => Math.abs(item.ratio - 2 / 3) > 0.05,
+    );
+
+    const coverFrames = [
+      ...document.querySelectorAll(
+        ".cover-surface, .hero-book-frame, .spotlight-cover, .product-cover",
+      ),
+    ]
+      .map((frame) => {
+        const rect = frame.getBoundingClientRect();
+        return {
+          cls: frame.className,
+          w: rect.width,
+          h: rect.height,
+          ratio: rect.height > 0 ? rect.width / rect.height : 0,
+        };
+      })
+      .filter((item) => item.w > 0 && item.h > 0);
+
+    const badFrameRatios = coverFrames.filter(
+      (item) => Math.abs(item.ratio - 2 / 3) > 0.05,
+    );
+
+    return {
+      bg: bodyStyle.backgroundColor,
+      headingFont,
+      bookTitleFonts,
+      uiFont,
+      slopTextMatch,
+      navyBleed,
+      gradientViolations,
+      glassViolations,
+      infiniteAnimations,
+      coverCount: coverImgs.length,
+      badImgRatios,
+      badFrameRatios,
+    };
+  });
+
+  assert.equal(audit.bg, "rgb(251, 248, 243)", `Expected warm #FBF8F3 on ${url}`);
+  assert.match(
+    audit.headingFont,
+    /(newsreader|georgia|cambria|serif)/i,
+    `Expected serif heading on ${url}: ${audit.headingFont}`,
+  );
+  for (const font of audit.bookTitleFonts) {
+    assert.match(
+      font,
+      /(newsreader|georgia|cambria|serif)/i,
+      `Expected serif book title on ${url}: ${font}`,
+    );
+  }
+  if (audit.uiFont) {
+    assert.match(
+      audit.uiFont,
+      /(jakarta|segoe|system-ui|sans-serif)/i,
+      `Expected sans-serif UI font on ${url}: ${audit.uiFont}`,
+    );
+  }
+  assert.equal(audit.slopTextMatch, false, `Found slop text on ${url}`);
+  assert.deepEqual(audit.navyBleed, [], `Found legacy navy bleed on ${url}`);
+  assert.deepEqual(audit.gradientViolations, [], `Found gradient slop on ${url}`);
+  assert.deepEqual(audit.glassViolations, [], `Found glassmorphism on ${url}`);
+  assert.deepEqual(audit.infiniteAnimations, [], `Found infinite pulse/shimmer on ${url}`);
+  assert.ok(audit.coverCount >= 1, `Expected visible book covers on ${url}`);
+  assert.deepEqual(audit.badImgRatios, [], `Non-2:3 cover img ratio on ${url}`);
+  assert.deepEqual(audit.badFrameRatios, [], `Non-2:3 cover frame ratio on ${url}`);
+}
+
+test("editorial literary aesthetic, 2:3 covers, and responsive layout across 1440px, 768px, 375px", async () => {
+  const context = await openGuestContext();
+  const page = await context.newPage();
+  const { consoleErrors, pageErrors, server5xx } = attachTelemetry(page);
+
+  for (const path of ["/", "/katalog", "/buku/laut-bercerita"]) {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await assertEditorialDesign(page, `${base}${path}`);
+    for (const vp of [
+      { width: 1440, height: 900 },
+      { width: 768, height: 1024 },
+      { width: 375, height: 812 },
+    ]) {
+      await page.setViewportSize(vp);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth,
+      );
+      assert.equal(
+        overflow,
+        false,
+        `Horizontal overflow at ${path} (${vp.width}x${vp.height})`,
+      );
+    }
+  }
+
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(server5xx, []);
+  await context.close();
+});
+
+test("end-to-end guest journey: mood curator, search, filters, look inside, wishlist, cart, simulated checkout & invoice", async () => {
+  const context = await openGuestContext();
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { consoleErrors, pageErrors, server5xx } = attachTelemetry(page);
+
+  // 1. Homepage: Spotlight distinct from hero shelf, Mood Curator tabs & duration filter, '/' search shortcut
+  await page.goto(`${base}/`);
+  await page.locator(".home-hero h1").waitFor();
+
+  const distinctCheck = await page.evaluate(() => {
+    const heroHrefs = [
+      ...document.querySelectorAll(".hero-shelf a.hero-book-item"),
+    ].map((a) => a.getAttribute("href"));
+    const spotlightHref = document
+      .querySelector(".spotlight-spread .spotlight-cover")
+      ?.getAttribute("href");
+    return { heroHrefs, spotlightHref };
+  });
+  assert.ok(distinctCheck.heroHrefs.length >= 1);
+  assert.equal(
+    distinctCheck.heroHrefs.includes(distinctCheck.spotlightHref),
+    false,
+    "Homepage spotlight must not repeat in hero shelf",
+  );
+
+  await page.getByRole("tab", { name: /Teman Malam Hujan/i }).click();
+  await page.getByRole("button", { name: /Bacaan Mendalam/i }).click();
+  await page.locator(".mood-grid .mood-card").first().waitFor();
+  await page.locator(".mood-grid .reading-badge-compact").first().waitFor();
+
+  await page.keyboard.press("/");
+  const searchInput = page.getByRole("textbox", { name: /Cari judul/i });
+  await searchInput.fill("Laut Bercerita");
+  await page.locator(".search-results a").first().waitFor();
+
+  // 2. Catalog filters: mood, genre (kategori), author (penulis)
+  await page.goto(`${base}/katalog?mood=malam-hujan`);
+  await page.locator(".active-filters .filter-chip").first().waitFor();
+
+  await page.getByRole("combobox", { name: "Kategori" }).click();
+  await page.getByRole("option", { name: "Novel Indonesia", exact: true }).click();
+  await page.waitForFunction(() =>
+    window.location.search.includes("kategori=Novel"),
+  );
+
+  await page.getByRole("combobox", { name: "Penulis" }).click();
+  await page.getByRole("option", { name: "Leila S. Chudori", exact: true }).click();
+  await page.waitForFunction(() =>
+    window.location.search.includes("penulis=Leila"),
+  );
+  await page.getByRole("link", { name: /Laut Bercerita/i }).first().waitFor();
+
+  // 3. Book Detail: Reading Time & Spine Thickness badge, Look Inside modal controls, guest wishlist, add to cart
+  await page.goto(`${base}/buku/laut-bercerita`);
+  await page.locator(".reading-badge").getByText(/400 halaman/i).waitFor();
+  await page.locator(".reading-badge").getByText(/Tebal & Imersif/i).waitFor();
+
+  await page
+    .getByRole("button", { name: /Baca Cuplikan Halaman Pertama/i })
+    .click();
+  const modal = page.getByRole("dialog");
+  await modal.waitFor();
+  await modal.getByText(/Air laut selalu tahu/i).waitFor();
+
+  await modal.getByRole("button", { name: "Perbesar teks cuplikan" }).click();
+  await modal.getByText("19px").waitFor();
+  await modal.getByRole("button", { name: "Sepia", exact: true }).click();
+  await modal.getByRole("button", { name: /Berikutnya/i }).click();
+  await modal.getByText(/Halaman 2 \/ 2/).waitFor();
+  await modal.getByText(/Asmara selalu mengingatkanku/i).waitFor();
+  await modal.getByRole("button", { name: "Tutup", exact: true }).click();
+  await modal.waitFor({ state: "hidden" });
+
+  // Guest wishlist persistence isolated in fritzoria-wish-v1
+  await page.getByRole("button", { name: /Simpan ke wishlist/i }).click();
+  await page.getByRole("button", { name: /Tersimpan di wishlist/i }).waitFor();
+  const wishState = await page.evaluate(() => ({
+    guestWish: JSON.parse(localStorage.getItem("fritzoria-wish-v1") || "[]"),
+    storeSession:
+      JSON.parse(localStorage.getItem("fritzoria-store-v2") || "{}").session ??
+      null,
+  }));
+  assert.ok(wishState.guestWish.includes("laut-bercerita"));
+  assert.equal(wishState.storeSession, null);
+
+  await page
+    .getByRole("button", { name: "Tambah ke keranjang", exact: true })
+    .first()
+    .click();
+
+  // 4. Cart: qty + / - and free-shipping progress bar, ending with qty 2 (Rp184.000 >= Rp150.000)
+  await page.goto(`${base}/keranjang`);
+  await page.locator(".free-ship-banner").waitFor();
+  assert.ok(
+    await page.getByRole("progressbar", { name: "Progres gratis ongkir" }).isVisible(),
+  );
+  await page.getByRole("button", { name: "Tambah Laut Bercerita" }).click();
+  await page.getByRole("button", { name: "Tambah Laut Bercerita" }).click();
+  await page.getByRole("button", { name: "Kurangi Laut Bercerita" }).click();
+  await page.locator(".cart-row").getByText(/Rp\s*184\.000/).waitFor();
+
+  // 5. Guest Simulation Checkout -> Order Detail & Printable Invoice
+  await page.getByRole("link", { name: /Lanjut checkout/i }).click();
+  await page.waitForURL("**/checkout");
+  await page.locator("input[name=name]").waitFor();
+
+  // Check responsive checkout on mobile viewport before submitting
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    ),
+    false,
+    "Horizontal overflow on /checkout (375x812)",
+  );
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await page.locator("input[name=name]").fill("Nadia Putri");
+  await page.locator("input[name=phone]").fill("081234567890");
+  await page.locator("textarea[name=street]").fill("Jalan Diponegoro No. 42");
+  await page.locator("input[name=city]").fill("Bandung");
+  await page.locator("input[name=province]").fill("Jawa Barat");
+  await page.locator("input[name=postal]").fill("40115");
+
+  await page
+    .locator(".voucher-chips .voucher-chip", { hasText: "BACA10" })
+    .click();
+  await page.getByText(/Voucher BACA10 aktif/i).waitFor();
+
+  await page
+    .locator(".simulation-method", { hasText: "QRIS (Simulasi)" })
+    .click();
+  await page.locator(".checkout-agreement input[type='checkbox']").check();
+  await page
+    .getByRole("button", { name: /Selesaikan Simulasi Pesanan/i })
+    .click();
+
+  await page.waitForURL(/\/pesanan\/FR-SIM-/);
+  await page.locator("main h1").waitFor();
+  assert.equal(await page.locator("main h1").count(), 1);
+
+  const guestOrderId = await page.evaluate(() => {
+    const orders = JSON.parse(
+      localStorage.getItem("fritzoria-guest-orders-v1") || "[]",
+    );
+    return orders[0]?.id || "";
+  });
+  assert.match(guestOrderId, /^FR-SIM-/);
+
+  await page.goto(`${base}/pesanan`);
+  await page.getByText(guestOrderId).first().waitFor();
+
+  await page.goto(`${base}/invoice/${guestOrderId}`);
+  await page.getByText(guestOrderId).first().waitFor();
+  await page.getByText(/Nadia Putri/i).first().waitFor();
+
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(server5xx, []);
+  await context.close();
+});

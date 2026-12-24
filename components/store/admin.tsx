@@ -52,7 +52,8 @@ import { useStore } from "./provider";
 import { Button, Input, Go, Cover, PageHead, Pick } from "./shared";
 import { Confirm } from "./account";
 import { money, slugify, isPaid, validISBN } from "@/lib/store/logic";
-import type { Book, Profile } from "@/lib/store/types";
+import type { Book, Profile, ReadingMoodId } from "@/lib/store/types";
+import { READING_MOODS } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   saveBook,
@@ -1210,6 +1211,9 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
   const [manuscriptFile, setManuscriptFile] = useState<File>();
   const [clearManuscript, setClearManuscript] = useState(false);
   const [preorder, setPreorder] = useState(!!book?.preorder);
+  const [selectedMoods, setSelectedMoods] = useState<ReadingMoodId[]>(
+    book?.moods || [],
+  );
   return (
     <Dialog open onOpenChange={(v) => !v && !saving && close()}>
       <DialogContent className="book-editor">
@@ -1310,6 +1314,19 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
               added: book?.added || Date.now(),
               featured: f.get("featured") === "on",
               hidden: f.get("hidden") === "on",
+              moods: selectedMoods,
+              firstPageExcerpt: (() => {
+                const rawLabel = str("excerptLabel");
+                const rawPages = str("excerptPages")
+                  .split(/\n\s*---\s*\n/)
+                  .map((p) => p.trim())
+                  .filter(Boolean);
+                if (!rawLabel && rawPages.length === 0) return undefined;
+                return {
+                  chapterLabel: rawLabel || "Cuplikan Pembuka",
+                  pages: rawPages,
+                };
+              })(),
             };
             setSaving(true);
             setError("");
@@ -1406,6 +1423,48 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
                 minLength={20}
                 maxLength={1500}
                 defaultValue={book?.summary}
+              />
+            </label>
+            <div className="span-two">
+              <p>Mood bacaan (tersimpan di Supabase)</p>
+              <div className="button-row" style={{ flexWrap: "wrap", gap: 8, marginTop: 6 }}>
+                {READING_MOODS.map((m) => {
+                  const checked = selectedMoods.includes(m.id);
+                  return (
+                    <label key={m.id} className="check-label">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setSelectedMoods((prev) =>
+                            e.target.checked
+                              ? [...new Set([...prev, m.id])]
+                              : prev.filter((id) => id !== m.id),
+                          );
+                        }}
+                      />{" "}
+                      {m.label}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+            <label className="span-two">
+              Label bab cuplikan Look Inside (opsional)
+              <Input
+                name="excerptLabel"
+                maxLength={200}
+                placeholder="Contoh: Bab 1 — Pembuka"
+                defaultValue={book?.firstPageExcerpt?.chapterLabel || ""}
+              />
+            </label>
+            <label className="span-two">
+              Isi cuplikan halaman pertama (opsional, pisahkan halaman dengan baris ---)
+              <textarea
+                name="excerptPages"
+                rows={4}
+                placeholder="Paragraf halaman pertama...&#10;---&#10;Paragraf halaman kedua..."
+                defaultValue={(book?.firstPageExcerpt?.pages || []).join("\n---\n")}
               />
             </label>
             <label className="span-two">

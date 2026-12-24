@@ -26,7 +26,22 @@ export function totals(lines:Line[],books:Book[],v:Voucher|undefined,courier:str
 }
 export function cartError(lines:Line[],books:Book[]) {
  if(!lines.length)return 'Keranjang masih kosong.';
- for(const l of lines){const b=books.find(b=>b.slug===l.slug&&!b.hidden);if(!b)return 'Ada buku yang sudah tidak tersedia. Hapus dari keranjang.';if(!Number.isInteger(l.qty)||l.qty<1)return 'Jumlah buku tidak valid.';if(!available(b,l.format)|| (l.format==='fisik'&&l.qty>b.stock))return `Stok ${b.title} tidak mencukupi.`;if(l.format==='ebook'&&l.qty!==1)return 'E-book hanya dapat dibeli satu salinan.';}
+ const seen=new Set<string>();
+ for(const l of lines){
+  if(l.format!=='fisik'&&l.format!=='ebook')return 'Format buku tidak valid.';
+  const key=`${l.slug}:${l.format}`;
+  if(seen.has(key))return 'Terdapat item duplikat di keranjang.';
+  seen.add(key);
+  const b=books.find(b=>b.slug===l.slug&&!b.hidden);
+  if(!b)return 'Ada buku yang sudah tidak tersedia. Hapus dari keranjang.';
+  if(!Number.isInteger(l.qty)||l.qty<1)return 'Jumlah buku tidak valid.';
+  if(l.format==='ebook'){
+   if(!isEbookPurchasable(b))return `E-book ${b.title} belum tersedia untuk dibeli.`;
+   if(l.qty!==1)return 'E-book hanya dapat dibeli satu salinan.';
+  }else{
+   if(!available(b,l.format)||l.qty>b.stock)return `Stok ${b.title} tidak mencukupi.`;
+  }
+ }
  return '';
 }
 export const isPaid = (o:Order) => (o.method==='COD' ? ['Selesai','Retur diajukan'] : ['Diproses','Dikirim','Selesai','Retur diajukan']).includes(o.status);

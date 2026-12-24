@@ -110,6 +110,17 @@ export async function saveBook(
     hidden: !!book.hidden,
     preorder: !!book.preorder,
     release_date: book.preorder ? book.releaseDate : null,
+    ...(book.moods !== undefined ? { moods: [...new Set(book.moods)] } : {}),
+    ...(book.firstPageExcerpt !== undefined
+      ? {
+          first_page_excerpt: {
+            chapterLabel: book.firstPageExcerpt.chapterLabel.trim(),
+            pages: book.firstPageExcerpt.pages.map((p) => p.trim()).filter(Boolean),
+          },
+        }
+      : existing
+        ? { first_page_excerpt: null }
+        : {}),
   };
   if (readerPath !== undefined) {
     values.reader_path = readerPath;

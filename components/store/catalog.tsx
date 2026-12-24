@@ -48,7 +48,11 @@ import {
   isPaid,
   isEbookPurchasable,
 } from "@/lib/store/logic";
-import type { Format } from "@/lib/store/types";
+import type { Book, Format, ReadingMoodId } from "@/lib/store/types";
+import { READING_MOODS, getBookMoods } from "@/lib/store/reading-meta";
+import { ReadingBadge } from "./reading-badge";
+import { LookInsideModal } from "./look-inside";
+import { MoodCurator } from "./mood-curator";
 import { submitRemoteReview } from "@/lib/supabase/store-features";
 
 const HOME_CATEGORIES = [
@@ -64,11 +68,28 @@ const HOME_CATEGORIES = [
 
 export function Home() {
   const { books, state, update } = useStore();
+  const [previewBook, setPreviewBook] = useState<Book | null>(null);
   const live = books.filter((b) => !b.hidden);
+  const liveCategorySet = new Set(live.map((b) => b.category));
+  const homeCategories = [
+    ...HOME_CATEGORIES.filter((c) => liveCategorySet.has(c)),
+    ...[...liveCategorySet]
+      .filter((c) => !HOME_CATEGORIES.includes(c))
+      .sort((a, b) => a.localeCompare(b, "id")),
+  ];
   const spotlight = live.find((b) => b.slug === "laut-bercerita") || live[0];
-  const featuredPool = live.filter((b) => b.featured);
-  const heroBooks = (featuredPool.length >= 3 ? featuredPool : live).slice(0, 3);
-  const heroSlugs = new Set(heroBooks.map((b) => b.slug));
+  const heroPool = spotlight
+    ? live.filter((b) => b.slug !== spotlight.slug)
+    : live;
+  const featuredPool = heroPool.filter((b) => b.featured);
+  const heroBooks = (featuredPool.length >= 3 ? featuredPool : heroPool).slice(
+    0,
+    3,
+  );
+  const heroSlugs = new Set([
+    ...heroBooks.map((b) => b.slug),
+    ...(spotlight ? [spotlight.slug] : []),
+  ]);
   const curatedCandidates = featuredPool.filter((b) => !heroSlugs.has(b.slug));
   const curated = (
     curatedCandidates.length >= 6
@@ -131,7 +152,7 @@ export function Home() {
       </section>
 
       <nav className="category-rail" aria-label="Kategori buku">
-        {HOME_CATEGORIES.map((c) => (
+        {(homeCategories.length ? homeCategories : HOME_CATEGORIES).map((c) => (
           <Link key={c} href={`/katalog?kategori=${encodeURIComponent(c)}`}>
             {c}
           </Link>
@@ -157,6 +178,13 @@ export function Home() {
             <p className="spotlight-summary">{spotlight.summary}</p>
             <div className="spotlight-foot">
               <strong className="spotlight-price">{money(spotlight.price)}</strong>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPreviewBook(spotlight)}
+              >
+                <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan Halaman Pertama
+              </Button>
               <Go href={`/buku/${spotlight.slug}`} outline>
                 Lihat buku
               </Go>
@@ -164,6 +192,8 @@ export function Home() {
           </div>
         </section>
       )}
+
+      <MoodCurator books={live} onPreview={setPreviewBook} />
 
       <Collection
         title="Baru masuk katalog"
@@ -225,6 +255,12 @@ export function Home() {
           <Grid books={recentlyViewed} />
         </section>
       )}
+
+      <LookInsideModal
+        book={previewBook}
+        open={Boolean(previewBook)}
+        onClose={() => setPreviewBook(null)}
+      />
     </div>
   );
 }
@@ -241,6 +277,8 @@ export function Catalog({
   const router = useRouter();
   const q = params.get("q") || "";
   const cat = params.get("kategori") || "all";
+  const authorFilter = params.get("penulis") || "all";
+  const moodFilter = params.get("mood") || "all";
   const format = params.get("format") || "all";
   const lang = params.get("bahasa") || "all";
   const sort = params.get("urut") || "pilihan";
@@ -253,6 +291,7 @@ export function Catalog({
   const page = Math.max(1, Number(params.get("halaman")) || 1);
   const live = books.filter((b) => !b.hidden);
   const cats = [...new Set(live.map((b) => b.category))].sort();
+  const authorsList = [...new Set(live.map((b) => b.author))].sort();
   const langs = [...new Set(live.map((b) => b.language))].sort();
   const change = (key: string, value: string) => {
     const p = new URLSearchParams(params.toString());
@@ -267,6 +306,9 @@ export function Catalog({
     (b) =>
       (!wish || state.wish.includes(b.slug)) &&
       (!author || b.author === author.trim().replace(/\s+/g, " ")) &&
+      (authorFilter === "all" || b.author === authorFilter) &&
+      (moodFilter === "all" ||
+        getBookMoods(b).includes(moodFilter as ReadingMoodId)) &&
       (cat === "all" || b.category === cat) &&
       (format !== "ebook" || b.ebookPrice !== undefined) &&
       (lang === "all" || b.language === lang) &&
@@ -297,6 +339,8 @@ export function Catalog({
   const pages = Math.max(1, Math.ceil(list.length / 12));
   const current = Math.min(page, pages);
   const shown = list.slice((current - 1) * 12, current * 12);
+  const moodLabel =
+    READING_MOODS.find((m) => m.id === moodFilter)?.label || moodFilter;
   const title = wish
     ? "Wishlist"
     : author
@@ -311,11 +355,19 @@ export function Catalog({
               ? "Pilihan Fritzoria"
               : cat !== "all"
                 ? cat
-                : "Jelajahi semua buku";
+                : moodFilter !== "all"
+                  ? moodLabel
+                  : authorFilter !== "all"
+                    ? authorFilter
+                    : "Jelajahi semua buku";
 
   const activeFilters: { key: string; label: string }[] = [];
   if (q) activeFilters.push({ key: "q", label: `Cari: "${q}"` });
   if (cat !== "all") activeFilters.push({ key: "kategori", label: cat });
+  if (authorFilter !== "all")
+    activeFilters.push({ key: "penulis", label: `Penulis: ${authorFilter}` });
+  if (moodFilter !== "all")
+    activeFilters.push({ key: "mood", label: `Mood: ${moodLabel}` });
   if (format !== "all")
     activeFilters.push({
       key: "format",
@@ -378,6 +430,32 @@ export function Catalog({
                 options={[
                   ["all", "Semua kategori"],
                   ...cats.map((c) => [c, c] as [string, string]),
+                ]}
+              />
+            </label>
+            <label>
+              Penulis
+              <Pick
+                label="Penulis"
+                value={authorFilter}
+                onChange={(v) => change("penulis", v)}
+                options={[
+                  ["all", "Semua penulis"],
+                  ...authorsList.map((a) => [a, a] as [string, string]),
+                ]}
+              />
+            </label>
+            <label>
+              Mood bacaan
+              <Pick
+                label="Mood bacaan"
+                value={moodFilter}
+                onChange={(v) => change("mood", v)}
+                options={[
+                  ["all", "Semua mood"],
+                  ...READING_MOODS.map(
+                    (m) => [m.id, m.label] as [string, string],
+                  ),
                 ]}
               />
             </label>
@@ -586,6 +664,7 @@ export function Product({ slug }: { slug: string }) {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [city, setCity] = useState("");
   const [estimate, setEstimate] = useState(false);
+  const [lookInsideOpen, setLookInsideOpen] = useState(false);
 
   useEffect(() => {
     if (bookSlug)
@@ -659,6 +738,14 @@ export function Product({ slug }: { slug: string }) {
             <Cover book={b} priority />
           </div>
           <Button
+            type="button"
+            variant="outline"
+            className="wide product-look-inside-btn"
+            onClick={() => setLookInsideOpen(true)}
+          >
+            <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan Halaman Pertama
+          </Button>
+          <Button
             variant="outline"
             className="wide product-share"
             onClick={async () => {
@@ -702,6 +789,7 @@ export function Product({ slug }: { slug: string }) {
             <span className="dot-sep" aria-hidden="true">·</span>
             <span>{b.language}</span>
           </div>
+          <ReadingBadge book={b} />
           <p className="product-summary">{b.summary}</p>
           <p className="field-title">Format edisi</p>
           <RadioGroup
@@ -836,10 +924,7 @@ export function Product({ slug }: { slug: string }) {
             variant="outline"
             disabled={!accountReady || buyDisabled}
             onClick={() => {
-              if (add(slug, format, qty))
-                router.push(
-                  state.session ? "/checkout" : "/masuk?next=/checkout",
-                );
+              if (add(slug, format, qty)) router.push("/checkout");
             }}
           >
             Beli sekarang
@@ -1055,6 +1140,11 @@ export function Product({ slug }: { slug: string }) {
           href={`/katalog?kategori=${encodeURIComponent(b.category)}`}
         />
       )}
+      <LookInsideModal
+        book={b}
+        open={lookInsideOpen}
+        onClose={() => setLookInsideOpen(false)}
+      />
     </div>
   );
 }

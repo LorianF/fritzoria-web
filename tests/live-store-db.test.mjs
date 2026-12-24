@@ -50,6 +50,7 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       '20260927020150_optimize_store_rls_and_rate_limits.sql',
       '202612240001_store_features.sql',
       '202612240002_xendit_live_payments.sql',
+      '202612240003_book_editorial_metadata.sql',
     ]) {
       await db.exec(await loadMigration(file));
     }
@@ -261,6 +262,31 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       await db.exec('reset role; set role authenticated');
       await asUser(admin);
       assert.equal((await db.query('select count(*)::int as n from public.newsletter_subscribers')).rows[0].n, 1);
+    });
+
+    await t.test('book editorial metadata columns (moods, first_page_excerpt) enforce constraints and persist via RLS', async () => {
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      const excerpt = {
+        chapterLabel: 'Bab 1 — Pembuka',
+        pages: ['Halaman pertama cuplikan buku fisik yang tersimpan langsung di Supabase.'],
+      };
+      await db.query(
+        "update public.books set moods = $1, first_page_excerpt = $2::jsonb where slug = 'buku-fisik'",
+        [['reflektif', 'malam-hujan'], JSON.stringify(excerpt)],
+      );
+      await db.exec('reset role; set role anon');
+      const row = (await db.query("select moods, first_page_excerpt from public.books where slug = 'buku-fisik'")).rows[0];
+      assert.deepEqual(row.moods, ['reflektif', 'malam-hujan']);
+      assert.equal(row.first_page_excerpt.chapterLabel, 'Bab 1 — Pembuka');
+
+      // Invalid mood rejected by DB constraint
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      await assert.rejects(
+        db.query("update public.books set moods = array['mood-palsu']::text[] where slug = 'buku-fisik'"),
+        /books_moods_valid/,
+      );
     });
   } finally {
     await db.close();
