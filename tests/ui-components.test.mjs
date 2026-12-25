@@ -37,7 +37,18 @@ async function readCssTree(directory) {
 
 test("emits the storefront, checkout, support and reader styles", async () => {
   const css = await readCssTree(path.join(root, ".next", "static"));
-  for (const selector of [".checkout-layout", ".simulation-method", ".support-widget", ".reader-dark", "prefers-reduced-motion:reduce"]) {
+  for (const selector of [
+    ".checkout-layout",
+    ".simulation-method",
+    ".support-widget",
+    ".reader-dark",
+    ".mini-cart-sheet",
+    ".home-bulletin",
+    ".ebook-catalog-notice",
+    ".status-alert",
+    ".pdp-notice-actions",
+    "prefers-reduced-motion:reduce",
+  ]) {
     assert.ok(css.includes(selector), `Missing production CSS: ${selector}`);
   }
 });

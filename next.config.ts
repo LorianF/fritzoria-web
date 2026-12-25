@@ -60,6 +60,10 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Prevent Turbopack persistent build cache from serving stale globals.css chunks across deploys.
+  experimental: {
+    turbopackFileSystemCacheForBuild: false,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
