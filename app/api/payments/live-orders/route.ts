@@ -21,6 +21,24 @@ const headers = { "Cache-Control": "no-store" };
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const orderNumRe = /^FR-[A-Z0-9-]{4,40}$/;
 
+function assertAllowedOrigin(request: Request): string {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  if (!origin || !host) {
+    throw new PaymentLiveError("Origin tidak diizinkan.", 403);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new PaymentLiveError("Origin tidak diizinkan.", 403);
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.host !== host) {
+    throw new PaymentLiveError("Origin tidak diizinkan.", 403);
+  }
+  return parsed.origin;
+}
+
 function fail(error: unknown) {
   return Response.json(
     {
@@ -62,7 +80,10 @@ export async function GET(request: Request) {
     if (error) throw new PaymentLiveError("Pesanan tidak dapat dimuat.", 503);
     if (!data) throw new PaymentLiveError("Pesanan online tidak ditemukan.", 404);
 
-    if (data.payment_session_id && ["Menunggu pembayaran", "Pembayaran gagal"].includes(data.status)) {
+    if (
+      data.payment_session_id &&
+      ["Menunggu pembayaran", "Pembayaran gagal", "Dibatalkan"].includes(data.status)
+    ) {
       return Response.json(
         await reconcileLiveOrder(key, data.payment_session_id, userId, data.id),
         { headers },
@@ -99,10 +120,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const key = liveKey();
-    const origin = request.headers.get("origin");
-    if (!origin || new URL(origin).host !== request.headers.get("host")) {
-      throw new PaymentLiveError("Origin tidak diizinkan.", 403);
-    }
+    const allowedOrigin = assertAllowedOrigin(request);
     const { userId, name } = await liveCustomerContext(request);
     await enforceLiveRateLimit("xendit_live_create", userId, 20, 3600);
 
@@ -120,7 +138,10 @@ export async function POST(request: Request) {
     }
     const lines = parseLiveLines(body.lines);
     const channel = validateChannelAmount(body.channel, Number(body.expectedTotal));
-    const courier = body.courier === "Ekspres" ? "Ekspres" : "Reguler";
+    if (body.courier !== "Reguler" && body.courier !== "Ekspres") {
+      throw new PaymentLiveError("Pilih kurir Reguler atau Ekspres.", 400);
+    }
+    const courier = body.courier;
     const note = typeof body.note === "string" ? body.note.slice(0, 300) : "";
     const voucherCode =
       typeof body.voucherCode === "string" && body.voucherCode.trim()
@@ -173,9 +194,13 @@ export async function POST(request: Request) {
       p_voucher_code: voucherCode,
     });
     if (reserved.error) {
+      const safeMessage =
+        reserved.error.code === "P0001" && reserved.error.message
+          ? reserved.error.message
+          : "Pesanan belum dapat dibuat. Periksa stok dan total terbaru.";
       throw new PaymentLiveError(
-        reserved.error.message || "Pesanan belum dapat dibuat. Periksa stok dan total terbaru.",
-        409,
+        safeMessage,
+        reserved.error.code === "P0001" ? 409 : 503,
       );
     }
 
@@ -198,7 +223,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const returnUrl = new URL(`/pesanan/${reservedOrder.order_number}`, origin);
+    const returnUrl = new URL(`/pesanan/${reservedOrder.order_number}`, allowedOrigin);
     returnUrl.searchParams.set("pembayaran", "kembali");
 
     const payload = livePayload({

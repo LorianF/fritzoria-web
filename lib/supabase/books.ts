@@ -26,16 +26,53 @@ function normalizeExcerpt(raw: unknown): BookExcerpt | undefined {
   const candidate = raw as { chapterLabel?: unknown; pages?: unknown };
   const chapterLabel =
     typeof candidate.chapterLabel === "string"
-      ? candidate.chapterLabel.trim()
+      ? candidate.chapterLabel.trim().replace(/\s*\u2014\s*/g, ": ")
       : "";
   const pages = Array.isArray(candidate.pages)
     ? candidate.pages
         .filter((p): p is string => typeof p === "string")
-        .map((p) => p.trim())
+        .map((p) => p.trim().replace(/\s*\u2014\s*/g, ", "))
         .filter(Boolean)
     : [];
   if (!chapterLabel || pages.length === 0) return undefined;
   return { chapterLabel, pages };
+}
+
+export const LEGACY_PUBLIC_BOOK_COLUMNS =
+  "id,slug,title,author,category,language,isbn,publisher,pages,publication_year,cover_url,source_url,summary,physical_price,original_price,stock,ebook_price,featured,hidden,preorder,release_date,moods,first_page_excerpt,created_at";
+
+export const PUBLIC_BOOK_COLUMNS = `${LEGACY_PUBLIC_BOOK_COLUMNS},readable`;
+
+export function isMissingColumnError(error: unknown): boolean {
+  const err = error as { code?: string; message?: string } | null | undefined;
+  return err?.code === "42703" || /column .* does not exist/i.test(err?.message || "");
+}
+
+type BooksQueryClient = {
+  from: (table: "books") => {
+    select: (columns: string) => {
+      order: (
+        col: string,
+        opts: { ascending: boolean },
+      ) => PromiseLike<{ data: unknown[] | null; error: unknown }>;
+    };
+  };
+};
+
+// Queries explicit public columns without reader_path; falls back before 202612250001 applies.
+export async function fetchPublicBooks(db: BooksQueryClient): Promise<Book[]> {
+  let { data, error } = await db
+    .from("books")
+    .select(PUBLIC_BOOK_COLUMNS)
+    .order("created_at", { ascending: false });
+  if (error && isMissingColumnError(error)) {
+    ({ data, error } = await db
+      .from("books")
+      .select(LEGACY_PUBLIC_BOOK_COLUMNS)
+      .order("created_at", { ascending: false }));
+  }
+  if (error) throw error;
+  return ((data || []) as DatabaseBook[]).map(fromDatabaseBook);
 }
 
 export type DatabaseBook = {
@@ -56,7 +93,8 @@ export type DatabaseBook = {
   original_price: number;
   stock: number;
   ebook_price: number | null;
-  reader_path: string | null;
+  reader_path?: string | null;
+  readable?: boolean | null;
   featured: boolean;
   hidden: boolean;
   preorder: boolean;
@@ -87,8 +125,10 @@ export function fromDatabaseBook(book: DatabaseBook): Book {
     originalPrice: book.original_price,
     stock: book.stock,
     ebookPrice: book.ebook_price ?? undefined,
-    readable: !!book.reader_path,
-    readerPath: book.reader_path || undefined,
+    readable:
+      typeof book.readable === "boolean"
+        ? book.readable
+        : Boolean(book.reader_path?.trim()),
     featured: book.featured,
     hidden: book.hidden,
     preorder: book.preorder,

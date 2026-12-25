@@ -16,7 +16,14 @@ export async function POST(request: Request) {
     const origin = request.headers.get("origin");
     const host = request.headers.get("host");
     // Next.js may normalize request.url to an internal hostname behind a proxy.
-    if (!origin || !host || !["https:", "http:"].includes(new URL(origin).protocol) || new URL(origin).host !== host) {
+    let parsedOrigin: URL;
+    try {
+      if (!origin || !host) throw new Error();
+      parsedOrigin = new URL(origin);
+    } catch {
+      throw new PaymentTestError("Origin tidak diizinkan.", 403);
+    }
+    if (!["https:", "http:"].includes(parsedOrigin.protocol) || parsedOrigin.host !== host) {
       throw new PaymentTestError("Origin tidak diizinkan.", 403);
     }
     const userId = await requireTestAdmin(request);

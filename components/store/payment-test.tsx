@@ -13,7 +13,7 @@ const channels = [
   ["BSI_VIRTUAL_ACCOUNT", "VA BSI"], ["DANA", "DANA"], ["OVO", "OVO"],
   ["SHOPEEPAY", "ShopeePay"], ["LINKAJA", "LinkAja"], ["ASTRAPAY", "AstraPay"], ["GOPAY", "GoPay"],
 ];
-const statuses: Record<string, string> = { ACTIVE: "Menunggu simulasi pembayaran", COMPLETED: "Simulasi selesai — bukan pembayaran asli", EXPIRED: "Sesi simulasi kedaluwarsa", CANCELED: "Sesi simulasi dibatalkan" };
+const statuses: Record<string, string> = { ACTIVE: "Menunggu simulasi pembayaran", COMPLETED: "Simulasi selesai, bukan pembayaran asli", EXPIRED: "Sesi simulasi kedaluwarsa", CANCELED: "Sesi simulasi dibatalkan" };
 
 export function PaymentTest() {
   const { state, accountReady, isAdmin } = useStore();
@@ -42,7 +42,7 @@ export function PaymentTest() {
     finally { lock.current = false; setBusy(false); }
   }
   return <Shell><div className="wrap">
-    <PageHead title="Simulasi pembayaran Xendit" description="MODE TES · Khusus admin · Tanpa QRIS" />
+    <PageHead title="Simulasi pembayaran Xendit" description="Mode Tes · Khusus admin · Tanpa QRIS" />
     {!accountReady ? <p role="status">Memuat akun…</p> : !state.session || !isAdmin ?
       <Blank title="Akses admin diperlukan" text="Halaman ini tidak menerima pembayaran pelanggan." href="/masuk?next=/uji-pembayaran" cta="Masuk sebagai admin" /> :
       <section className="panel" style={{ maxWidth: 680, marginBottom: 32 }}>
@@ -63,7 +63,7 @@ export function PaymentTest() {
         {session && <div>
           <p role="status">{statuses[session.status]}</p>
           <p style={{ overflowWrap: "anywhere" }}>ID: {session.id}</p>
-          {session.status === "ACTIVE" && <p><a href={session.url} target="_blank" rel="noopener noreferrer">Buka pembayaran Mode Tes Xendit ↗</a></p>}
+          {session.status === "ACTIVE" && <p><a href={session.url} target="_blank" rel="noopener noreferrer">Buka pembayaran Mode Tes Xendit</a></p>}
           <Button disabled={busy} onClick={() => void request(false)}>{busy ? "Memeriksa…" : "Periksa status dari Xendit"}</Button>
           <p>Status diperiksa langsung dari server Xendit; kembali dari halaman pembayaran tidak otomatis berarti berhasil. Simpan ID sesi jika ingin memeriksanya setelah reload.</p>
           {session.status !== "ACTIVE" && <Button variant="outline" disabled={busy} onClick={() => { setSession(null); setLookup(""); }}>Uji metode lain</Button>}

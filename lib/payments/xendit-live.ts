@@ -52,7 +52,7 @@ export const LIVE_BUYER_SURCHARGE = 0;
 
 export function liveEnvironmentEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.XENDIT_LIVE_ENABLED !== "true") return false;
-  const key = (env.XENDIT_LIVE_SECRET_KEY || env.XENDIT_SECRET_KEY || "").trim();
+  const key = (env.XENDIT_LIVE_SECRET_KEY || "").trim();
   return key.startsWith("xnd_production_");
 }
 
@@ -60,7 +60,7 @@ export function liveKey(env: NodeJS.ProcessEnv = process.env): string {
   if (env.XENDIT_LIVE_ENABLED !== "true") {
     throw new PaymentLiveError("Pembayaran online Xendit Live belum diaktifkan.", 404);
   }
-  const key = (env.XENDIT_LIVE_SECRET_KEY || env.XENDIT_SECRET_KEY || "").trim();
+  const key = (env.XENDIT_LIVE_SECRET_KEY || "").trim();
   if (!key.startsWith("xnd_production_")) {
     throw new PaymentLiveError(
       "Secret API Key Xendit Live (xnd_production_...) belum dikonfigurasi.",
@@ -71,7 +71,7 @@ export function liveKey(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export function liveWebhookToken(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.XENDIT_LIVE_WEBHOOK_TOKEN || env.XENDIT_WEBHOOK_TOKEN || "").trim();
+  return (env.XENDIT_LIVE_WEBHOOK_TOKEN || "").trim();
 }
 
 export async function liveCustomerContext(request: Request) {

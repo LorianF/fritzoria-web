@@ -1,6 +1,11 @@
 import type { Book } from "../store/types";
 import { getSupabaseBrowserClient } from "./client";
-import { fromDatabaseBook, validateBook, type DatabaseBook } from "./books";
+import {
+  fromDatabaseBook,
+  PUBLIC_BOOK_COLUMNS,
+  validateBook,
+  type DatabaseBook,
+} from "./books";
 
 export function bookError(error: unknown): string {
   const e = error as { code?: string; message?: string };
@@ -129,7 +134,7 @@ export async function saveBook(
   const query = existing
     ? db.from("books").update(values).eq("slug", book.slug)
     : db.from("books").insert(values);
-  const { data, error } = await query.select("*").single();
+  const { data, error } = await query.select(PUBLIC_BOOK_COLUMNS).single();
   if (error) throw error;
   return fromDatabaseBook(data as DatabaseBook);
 }
@@ -139,7 +144,7 @@ export async function setBookHidden(slug: string, hidden: boolean) {
     .from("books")
     .update({ hidden })
     .eq("slug", slug)
-    .select("*")
+    .select(PUBLIC_BOOK_COLUMNS)
     .single();
   if (error) throw error;
   return fromDatabaseBook(data as DatabaseBook);
@@ -153,7 +158,7 @@ export async function updateBookStock(slug: string, stock: number) {
     .from("books")
     .update({ stock })
     .eq("slug", slug)
-    .select("*")
+    .select(PUBLIC_BOOK_COLUMNS)
     .single();
   if (error) throw error;
   return fromDatabaseBook(data as DatabaseBook);

@@ -14,6 +14,7 @@ import {
   Star,
   ShieldCheck,
   Check,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +37,9 @@ import {
 import { Empty } from "@/components/ui/empty";
 import { useStore } from "./provider";
 import { ReadingBadge } from "./reading-badge";
+import { CartDrawer } from "./cart-drawer";
 import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
+import { getReadingEstimate } from "@/lib/store/reading-meta";
 import type { Book, Format } from "@/lib/store/types";
 export { Button, Input };
 export const nav = [
@@ -129,12 +132,10 @@ export function LoadingState({ title = "Menyiapkan halaman", rows = 3 }: { title
   );
 }
 export function PageHead({
-  eyebrow,
   title,
   description,
   children,
 }: {
-  eyebrow?: string;
   title: string;
   description?: string;
   children?: ReactNode;
@@ -142,7 +143,6 @@ export function PageHead({
   return (
     <div className="page-heading">
       <div>
-        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
         <h1>{title}</h1>
         {description && <p className="muted">{description}</p>}
       </div>
@@ -353,14 +353,75 @@ export function Collection({
     </section>
   );
 }
+const RECENT_SEARCH_KEY = "fritzoria-recent-searches";
+
+function readRecentSearches(): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCH_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0).slice(0, 5)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentSearches(list: string[]) {
+  try {
+    localStorage.setItem(RECENT_SEARCH_KEY, JSON.stringify(list.slice(0, 5)));
+  } catch {
+    /* ignore storage quota error */
+  }
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   const { state, books, ready, isAdmin } = useStore();
   const router = useRouter();
   const path = usePathname();
   const isCheckout = path === "/checkout";
+  const isCartOrCheckout = path === "/keranjang" || path === "/checkout";
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const initialRecent = readRecentSearches();
+    if (initialRecent.length) {
+      queueMicrotask(() => setRecentSearches(initialRecent));
+    }
+  }, []);
+
+  const saveRecentSearch = (term: string) => {
+    const cleaned = term.trim();
+    if (cleaned.length < 2) return;
+    setRecentSearches((prev) => {
+      const next = [
+        cleaned,
+        ...prev.filter((item) => item.toLowerCase() !== cleaned.toLowerCase()),
+      ].slice(0, 5);
+      writeRecentSearches(next);
+      return next;
+    });
+  };
+
+  const removeRecentSearch = (term: string) => {
+    setRecentSearches((prev) => {
+      const next = prev.filter((item) => item !== term);
+      writeRecentSearches(next);
+      return next;
+    });
+  };
+
+  const clearRecentSearches = () => {
+    setRecentSearches([]);
+    writeRecentSearches([]);
+  };
+
   useEffect(() => {
     if (isCheckout) return;
     const onKey = (e: KeyboardEvent) => {
@@ -376,6 +437,7 @@ export function Shell({ children }: { children: ReactNode }) {
       } else if (e.key === "Escape" && focused) {
         searchInputRef.current?.blur();
         setFocused(false);
+        setActiveIndex(-1);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -398,6 +460,17 @@ export function Shell({ children }: { children: ReactNode }) {
           )
           .slice(0, 5)
       : [];
+  const bookOptions = matches.length > 0 ? matches : q.trim().length === 0 ? recentViewed : [];
+  const hasAllLink = matches.length > 0;
+  const totalOptions = bookOptions.length + (hasAllLink ? 1 : 0);
+  const showDropdown =
+    focused &&
+    (bookOptions.length > 0 || (q.trim().length === 0 && recentSearches.length > 0));
+  const safeActiveIndex = activeIndex >= 0 && activeIndex < totalOptions ? activeIndex : -1;
+  const activeOptionId =
+    showDropdown && safeActiveIndex >= 0
+      ? `header-search-opt-${safeActiveIndex}`
+      : undefined;
   return (
     <>
       <a href="#main" className="skip-link">
@@ -430,6 +503,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   ["Wishlist", "/wishlist"],
                   ["Akun saya", "/akun"],
                   ["Bantuan", "/bantuan"],
+                  ["Chat CS", "/kontak"],
                 ].map(([label, href]) => (
                   <SheetClose asChild key={href}>
                     <Link href={href}>
@@ -458,47 +532,174 @@ export function Shell({ children }: { children: ReactNode }) {
               role="search"
               onSubmit={(e) => {
                 e.preventDefault();
+                const trimmed = q.trim();
+                saveRecentSearch(trimmed);
                 setFocused(false);
-                router.push(`/katalog?q=${encodeURIComponent(q.trim())}`);
+                setActiveIndex(-1);
+                router.push(`/katalog?q=${encodeURIComponent(trimmed)}`);
               }}
             >
               <Search size={17} aria-hidden="true" className="search-icon" />
               <input
                 ref={searchInputRef}
+                role="combobox"
+                aria-expanded={showDropdown}
+                aria-controls="header-search-listbox"
+                aria-autocomplete="list"
+                aria-activedescendant={activeOptionId}
                 aria-label="Cari judul, penulis, atau ISBN"
                 placeholder="Cari judul, penulis, atau ISBN"
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setActiveIndex(-1);
+                }}
                 onFocus={() => setFocused(true)}
-                onBlur={() => setTimeout(() => setFocused(false), 150)}
+                onBlur={() => setTimeout(() => {
+                  setFocused(false);
+                  setActiveIndex(-1);
+                }, 150)}
+                onKeyDown={(e) => {
+                  if (!showDropdown || totalOptions === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setActiveIndex((prev) => (prev + 1) % totalOptions);
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActiveIndex((prev) => (prev <= 0 ? totalOptions - 1 : prev - 1));
+                  } else if (e.key === "Enter" && safeActiveIndex >= 0) {
+                    e.preventDefault();
+                    const trimmed = q.trim();
+                    if (safeActiveIndex < bookOptions.length) {
+                      const picked = bookOptions[safeActiveIndex];
+                      if (trimmed) saveRecentSearch(trimmed);
+                      setFocused(false);
+                      setActiveIndex(-1);
+                      router.push(`/buku/${picked.slug}`);
+                    } else if (hasAllLink) {
+                      saveRecentSearch(trimmed);
+                      setFocused(false);
+                      setActiveIndex(-1);
+                      router.push(`/katalog?q=${encodeURIComponent(trimmed)}`);
+                    }
+                  } else if (e.key === "Escape") {
+                    setFocused(false);
+                    setActiveIndex(-1);
+                  }
+                }}
               />
+              {q.length > 0 && (
+                <button
+                  type="button"
+                  className="search-clear"
+                  aria-label="Hapus pencarian"
+                  onClick={() => {
+                    setQ("");
+                    setActiveIndex(-1);
+                    searchInputRef.current?.focus();
+                  }}
+                >
+                  <X size={15} aria-hidden="true" />
+                </button>
+              )}
               <button type="submit" className="search-submit">
                 Cari
               </button>
             </form>
-            {focused && (matches.length > 0 || (q.trim().length === 0 && recentViewed.length > 0)) && (
-              <div className="search-results" onMouseDown={(e) => e.preventDefault()}>
+            {showDropdown && (
+              <div
+                id="header-search-listbox"
+                role="listbox"
+                aria-label="Saran pencarian buku"
+                className="search-results"
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                {q.trim().length === 0 && recentSearches.length > 0 && (
+                  <div className="search-recent">
+                    <div className="search-recent-head">
+                      <p className="search-results-label">Pencarian terakhir</p>
+                      <button
+                        type="button"
+                        className="text-link small"
+                        onClick={clearRecentSearches}
+                      >
+                        Hapus riwayat
+                      </button>
+                    </div>
+                    <div className="search-recent-chips">
+                      {recentSearches.map((term) => (
+                        <span className="search-recent-chip" key={term}>
+                          <button
+                            type="button"
+                            className="search-recent-term"
+                            onClick={() => {
+                              setQ(term);
+                              saveRecentSearch(term);
+                              setFocused(false);
+                              setActiveIndex(-1);
+                              router.push(`/katalog?q=${encodeURIComponent(term)}`);
+                            }}
+                          >
+                            {term}
+                          </button>
+                          <button
+                            type="button"
+                            className="search-recent-remove"
+                            aria-label={`Hapus riwayat ${term}`}
+                            onClick={() => removeRecentSearch(term)}
+                          >
+                            <X size={12} aria-hidden="true" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 {q.trim().length === 0 && recentViewed.length > 0 && (
                   <p className="search-results-label">Baru dilihat</p>
                 )}
-                {(matches.length > 0 ? matches : recentViewed).map((b) => (
+                {bookOptions.map((b, idx) => {
+                  const est = getReadingEstimate(b);
+                  return (
+                    <Link
+                      key={b.slug}
+                      id={`header-search-opt-${idx}`}
+                      role="option"
+                      aria-selected={safeActiveIndex === idx}
+                      className="search-result-option"
+                      href={`/buku/${b.slug}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onClick={() => {
+                        if (q.trim()) saveRecentSearch(q.trim());
+                        setFocused(false);
+                        setActiveIndex(-1);
+                      }}
+                    >
+                      <Cover book={b} />
+                      <span className="search-result-info">
+                        <strong>{b.title}</strong>
+                        <small>{b.author}</small>
+                      </span>
+                      <span className="search-result-meta">
+                        <strong>{money(b.price)}</strong>
+                        <small>{est.shortDuration}</small>
+                      </span>
+                    </Link>
+                  );
+                })}
+                {hasAllLink && (
                   <Link
-                    key={b.slug}
-                    href={`/buku/${b.slug}`}
-                    onClick={() => setFocused(false)}
-                  >
-                    <Cover book={b} />
-                    <span>
-                      <strong>{b.title}</strong>
-                      <small>{b.author}</small>
-                    </span>
-                  </Link>
-                ))}
-                {matches.length > 0 && (
-                  <Link
-                    href={`/katalog?q=${encodeURIComponent(q)}`}
-                    onClick={() => setFocused(false)}
-                    className="search-all-link"
+                    id={`header-search-opt-${bookOptions.length}`}
+                    role="option"
+                    aria-selected={safeActiveIndex === bookOptions.length}
+                    href={`/katalog?q=${encodeURIComponent(q.trim())}`}
+                    onMouseEnter={() => setActiveIndex(bookOptions.length)}
+                    onClick={() => {
+                      saveRecentSearch(q.trim());
+                      setFocused(false);
+                      setActiveIndex(-1);
+                    }}
+                    className="search-all-link search-result-option"
                   >
                     Lihat semua hasil untuk &ldquo;{q.trim()}&rdquo;
                   </Link>
@@ -531,21 +732,25 @@ export function Shell({ children }: { children: ReactNode }) {
               </span>
             </Link>
             {isAdmin && (
-              <Link href="/admin" className="account-button" aria-label="Studio admin">
+              <Link href="/admin" className="account-button admin-header-link" aria-label="Studio admin">
                 <ShieldCheck aria-hidden="true" />
                 <span>Studio</span>
               </Link>
             )}
-            <Link
-              href="/keranjang"
-              className="icon-button"
-              aria-label="Keranjang"
-            >
-              <ShoppingBag aria-hidden="true" />
-              <span className="count">
-                {state.cart.reduce((n, l) => n + l.qty, 0) || ""}
-              </span>
-            </Link>
+            {isCartOrCheckout ? (
+              <Link
+                href="/keranjang"
+                className="icon-button"
+                aria-label="Keranjang"
+              >
+                <ShoppingBag aria-hidden="true" />
+                <span className="count">
+                  {state.cart.reduce((n, l) => n + l.qty, 0) || ""}
+                </span>
+              </Link>
+            ) : (
+              <CartDrawer />
+            )}
           </div>
         </div>
         {!isCheckout && <nav className="desktop-nav wrap" aria-label="Navigasi utama">

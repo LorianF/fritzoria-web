@@ -8,7 +8,13 @@ import {
   recommendBooksByMood,
 } from "@/lib/store/reading-meta";
 import type { Book, ReadingMoodId } from "@/lib/store/types";
-import { fromDatabaseBook, type DatabaseBook } from "@/lib/supabase/books";
+import {
+  fromDatabaseBook,
+  isMissingColumnError,
+  LEGACY_PUBLIC_BOOK_COLUMNS,
+  PUBLIC_BOOK_COLUMNS,
+  type DatabaseBook,
+} from "@/lib/supabase/books";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,11 +30,22 @@ async function loadPublicCatalog(): Promise<Book[]> {
       const db = createClient(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await db
+      const primary = await db
         .from("books")
-        .select("*")
+        .select(PUBLIC_BOOK_COLUMNS)
         .eq("hidden", false)
         .abortSignal(AbortSignal.timeout(10000));
+      let data: unknown[] | null = primary.data as unknown[] | null;
+      let error: unknown = primary.error;
+      if (error && isMissingColumnError(error)) {
+        const fallback = await db
+          .from("books")
+          .select(`${LEGACY_PUBLIC_BOOK_COLUMNS},reader_path`)
+          .eq("hidden", false)
+          .abortSignal(AbortSignal.timeout(10000));
+        data = fallback.data as unknown[] | null;
+        error = fallback.error;
+      }
       if (!error && Array.isArray(data) && data.length > 0) {
         return mergeCuratedCatalog((data as DatabaseBook[]).map(fromDatabaseBook));
       }
@@ -75,11 +92,17 @@ export async function GET(request: Request) {
   const duration = durationParam as "all" | "quick" | "deep";
   const books = await loadPublicCatalog();
   const recommended = recommendBooksByMood(books, mood, duration, limit).map(
-    (book) => ({
-      ...book,
-      readingEstimate: getReadingEstimate(book),
-      resolvedMoods: getBookMoods(book),
-    }),
+    (book) => {
+      const { readerPath: _rp, readerText: _rt, ...publicBook } = book;
+      void _rp;
+      void _rt;
+      return {
+        ...publicBook,
+        readable: Boolean(book.readable),
+        readingEstimate: getReadingEstimate(book),
+        resolvedMoods: getBookMoods(book),
+      };
+    },
   );
 
   return Response.json(

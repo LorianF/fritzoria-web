@@ -13,7 +13,6 @@ export default function NotFound() {
       <section>
         <div className="not-found-number" aria-hidden="true">404</div>
         <div className="not-found-copy">
-          <p className="eyebrow">Halaman tidak ditemukan</p>
           <h1>Sepertinya halaman ini terselip di antara rak.</h1>
           <p>
             Alamat yang Anda buka tidak tersedia atau telah dipindahkan. Mulai

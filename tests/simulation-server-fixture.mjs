@@ -4,9 +4,16 @@ const original=globalThis.fetch,orders=new Map(),sessions=new Map();
 globalThis.fetch=async(input,init)=>{
  const u=new URL(typeof input==='string'?input:input instanceof URL?input.href:input.url);
  const h=new Headers(init?.headers),method=init?.method||'GET';
- if(u.pathname==='/auth/v1/user')return Response.json(user);
+ if(u.pathname==='/auth/v1/user'){
+  if(h.get('authorization')==='Bearer rate-limited')return Response.json({...user,id:'00000000-0000-4000-8000-000000000098'});
+  return Response.json(user);
+ }
  if(u.pathname==='/rest/v1/profiles')return Response.json({role:h.get('authorization')==='Bearer customer'?'customer':'admin'});
- if(u.pathname==='/rest/v1/rpc/consume_server_rate_limit')return Response.json(true);
+ if(u.pathname==='/rest/v1/rpc/consume_server_rate_limit'){
+  const p=JSON.parse(init?.body||'{}');
+  if(p.p_scope==='xendit_customer_create'&&p.p_key==='00000000-0000-4000-8000-000000000098')return Response.json(false);
+  return Response.json(true);
+ }
  if(u.pathname==='/rest/v1/books')return Response.json([{slug:'uji',title:'Buku Uji',physical_price:100000,stock:5,hidden:false,preorder:false}]);
  if(u.pathname==='/rest/v1/rpc/reserve_sandbox_order'){
   const p=JSON.parse(init.body);

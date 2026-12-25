@@ -65,7 +65,7 @@ export function testPayload(userId: string, channel: string, reference: string) 
     amount: 10000, // Fixed test amount; cannot be changed by the browser.
     allowed_payment_channels: [channel],
     allow_save_payment_method: "DISABLED",
-    description: "SIMULASI Fritzoria Rp10.000 — bukan pesanan, tidak ada pengiriman barang",
+    description: "SIMULASI Fritzoria Rp10.000, bukan pesanan dan tidak ada pengiriman barang",
     customer: { reference_id: `fritzoriatest${reference.replaceAll(/[^a-zA-Z0-9]/g, "")}`,
       type: "INDIVIDUAL", individual_detail: { given_names: "Fritzoria Test" } },
     metadata: { fritzoria_mode: "sandbox", fritzoria_user_id: userId },

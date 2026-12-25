@@ -1,16 +1,88 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bookmark, ArrowLeft, ArrowRight, Clock } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Clock,
+  Copy,
+  Maximize2,
+  Minimize2,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
 import { useStore } from "./provider";
-import { Button, Input, Go, PageHead, Blank, Cover, Pick, Crumbs } from "./shared";
+import {
+  Blank,
+  Button,
+  Cover,
+  Crumbs,
+  Go,
+  Input,
+  PageHead,
+  Pick,
+} from "./shared";
 import { cleanReaderText } from "@/lib/store/reader-text";
-import { isPaid } from "@/lib/store/logic";
+import { isPaid, uid } from "@/lib/store/logic";
 import { estimateReadingMinutes } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import type { ReaderNote } from "@/lib/store/types";
 
 const FREE = "pride-and-prejudice";
+const READER_PREFS_KEY = "fritzoria-reader-prefs-v1";
+
+type ReaderTheme = "light" | "paper" | "dark";
+type ReaderSpacing = "compact" | "normal" | "relaxed";
+type SidebarTab = "navigasi" | "bookmark" | "catatan";
+
+function loadReaderPrefs(): {
+  size: number;
+  theme: ReaderTheme;
+  lineSpacing: ReaderSpacing;
+} {
+  const defaults = {
+    size: 19,
+    theme: "light" as ReaderTheme,
+    lineSpacing: "normal" as ReaderSpacing,
+  };
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = localStorage.getItem(READER_PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const size =
+      typeof parsed.size === "number" && parsed.size >= 16 && parsed.size <= 28
+        ? Math.round(parsed.size)
+        : 19;
+    const theme =
+      parsed.theme === "paper" || parsed.theme === "dark" || parsed.theme === "light"
+        ? parsed.theme
+        : "light";
+    const lineSpacing =
+      parsed.lineSpacing === "compact" ||
+      parsed.lineSpacing === "relaxed" ||
+      parsed.lineSpacing === "normal"
+        ? parsed.lineSpacing
+        : "normal";
+    return { size, theme, lineSpacing };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveReaderPrefs(prefs: {
+  size: number;
+  theme: ReaderTheme;
+  lineSpacing: ReaderSpacing;
+}) {
+  try {
+    localStorage.setItem(READER_PREFS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* ignore storage quota error */
+  }
+}
 
 export function DigitalShelf() {
   const { state, books, isAdmin } = useStore();
@@ -29,6 +101,28 @@ export function DigitalShelf() {
     : [];
   const shelfSlugs = [...owned, ...adminReadable];
 
+  const getStats = (slug: string) => {
+    const key = `${state.session || "guest"}:${slug}`;
+    const page = state.progress[key] || 0;
+    const total = state.totalPages[key];
+    const percent =
+      typeof total === "number" && total >= 1
+        ? Math.min(100, Math.round(((page + 1) / total) * 100))
+        : null;
+    const bookmarkCount = (state.bookmarks[key] || []).length;
+    const noteCount = (state.notes[key] || []).length;
+    return {
+      page,
+      total,
+      percent,
+      bookmarkCount,
+      noteCount,
+      started: page > 0 || bookmarkCount > 0 || noteCount > 0 || percent !== null,
+    };
+  };
+
+  const freeStats = getStats(FREE);
+
   return (
     <div className="wrap">
       <Crumbs items={[["Rak digital", ""]]} />
@@ -40,8 +134,32 @@ export function DigitalShelf() {
         <div>
           <h2>Pride and Prejudice</h2>
           <p>Jane Austen · Bahasa Inggris · 61 bab lengkap, gratis dibaca di browser</p>
+          {freeStats.started && (
+            <div className="shelf-progress free-reader-progress">
+              {freeStats.percent !== null && (
+                <Progress
+                  value={freeStats.percent}
+                  aria-label="Progres membaca Pride and Prejudice"
+                />
+              )}
+              <div className="shelf-progress-meta">
+                <span>
+                  {freeStats.percent !== null
+                    ? `${freeStats.percent}% dibaca (Hal. ${freeStats.page + 1} / ${freeStats.total})`
+                    : `Halaman ${freeStats.page + 1}`}
+                </span>
+                <span>
+                  {freeStats.bookmarkCount} bookmark · {freeStats.noteCount} catatan
+                </span>
+              </div>
+            </div>
+          )}
         </div>
-        <Go href={`/baca/${FREE}`}>Baca sekarang</Go>
+        <Go href={`/baca/${FREE}`}>
+          {freeStats.page > 0
+            ? `Lanjutkan membaca (Hal. ${freeStats.page + 1})`
+            : "Baca sekarang"}
+        </Go>
       </section>
       <div className="section-head">
         <h2>E-book milikmu</h2>
@@ -56,7 +174,7 @@ export function DigitalShelf() {
       {!state.session ? (
         <Blank
           title="Masuk untuk membuka koleksimu"
-          text="Masuk agar koleksi e-book, progres baca, dan bookmark tersinkron lintas perangkat. Bacaan klasik gratis tetap bisa dibaca tanpa masuk."
+          text="Masuk agar koleksi e-book, progres baca, bookmark, dan catatan tersinkron lintas perangkat. Bacaan klasik gratis tetap bisa dibaca tanpa masuk."
           href="/masuk?next=/rak-digital"
           cta="Masuk"
         />
@@ -68,19 +186,46 @@ export function DigitalShelf() {
               .filter(
                 (b) => b && b.title.toLowerCase().includes(q.toLowerCase()),
               )
-              .map((b) => (
-                <article className="panel" key={b!.slug}>
-                  <Cover book={b!} />
-                  <h3>{b!.title}</h3>
-                  <p className="muted">{b!.author}</p>
-                  <span className="small-tag">
-                    {owned.includes(b!.slug)
-                      ? "Koleksi terverifikasi"
-                      : "Pratinjau admin"}
-                  </span>
-                  <Go href={`/baca/${b!.slug}`}>Buka reader</Go>
-                </article>
-              ))}
+              .map((b) => {
+                const stats = getStats(b!.slug);
+                return (
+                  <article className="panel" key={b!.slug}>
+                    <Cover book={b!} />
+                    <h3>{b!.title}</h3>
+                    <p className="muted">{b!.author}</p>
+                    <span className="small-tag">
+                      {owned.includes(b!.slug)
+                        ? "Koleksi terverifikasi"
+                        : "Pratinjau admin"}
+                    </span>
+                    {stats.started && (
+                      <div className="shelf-progress">
+                        {stats.percent !== null && (
+                          <Progress
+                            value={stats.percent}
+                            aria-label={`Progres membaca ${b!.title}`}
+                          />
+                        )}
+                        <div className="shelf-progress-meta">
+                          <span>
+                            {stats.percent !== null
+                              ? `${stats.percent}% · Hal. ${stats.page + 1}`
+                              : `Halaman ${stats.page + 1}`}
+                          </span>
+                          <span>
+                            {stats.bookmarkCount} bm · {stats.noteCount} cat.
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    <Go href={`/baca/${b!.slug}`}>
+                      {stats.page > 0
+                        ? `Lanjutkan membaca (Hal. ${stats.page + 1})`
+                        : "Mulai membaca"}
+                    </Go>
+                  </article>
+                );
+              })}
           </div>
           {!shelfSlugs.some((slug) =>
             books
@@ -122,15 +267,37 @@ export function Reader({ slug }: { slug: string }) {
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [size, setSize] = useState(19);
-  const [theme, setTheme] = useState("light");
+  const [theme, setTheme] = useState<ReaderTheme>("light");
+  const [lineSpacing, setLineSpacing] = useState<ReaderSpacing>("normal");
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>("navigasi");
   const [q, setQ] = useState("");
   const [jumpValue, setJumpValue] = useState("");
+  const [noteQuote, setNoteQuote] = useState("");
+  const [noteBody, setNoteBody] = useState("");
 
   const page = state.progress[key] || 0;
   const bookmarks = useMemo(
     () => state.bookmarks[key] || [],
     [state.bookmarks, key],
   );
+  const notes = useMemo(() => state.notes[key] || [], [state.notes, key]);
+
+  useEffect(() => {
+    const saved = loadReaderPrefs();
+    queueMicrotask(() => {
+      setSize(saved.size);
+      setTheme(saved.theme);
+      setLineSpacing(saved.lineSpacing);
+      setPrefsLoaded(true);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    saveReaderPrefs({ size, theme, lineSpacing });
+  }, [prefsLoaded, size, theme, lineSpacing]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -176,17 +343,33 @@ export function Reader({ slug }: { slug: string }) {
     return () => ctrl.abort();
   }, [slug, retry, canAccessPrivate]);
 
+  const current = pages.length ? Math.min(page, pages.length - 1) : 0;
+
+  useEffect(() => {
+    if (!pages.length) return;
+    if (state.totalPages[key] !== pages.length) {
+      saveReaderProgress(slug, current, bookmarks, notes, pages.length);
+    }
+  }, [pages.length, state.totalPages, key, slug, current, bookmarks, notes, saveReaderProgress]);
+
   const goto = useCallback(
     (n: number) => {
       if (!pages.length) return;
       const clamped = Math.max(0, Math.min(pages.length - 1, n));
-      saveReaderProgress(slug, clamped, bookmarks);
+      saveReaderProgress(slug, clamped, bookmarks, notes, pages.length);
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [pages.length, saveReaderProgress, slug, bookmarks],
+    [pages.length, saveReaderProgress, slug, bookmarks, notes],
   );
 
-  const current = pages.length ? Math.min(page, pages.length - 1) : 0;
+  const toggleBookmark = useCallback(() => {
+    if (!pages.length) return;
+    const nextBookmarks = bookmarks.includes(current)
+      ? bookmarks.filter((n) => n !== current)
+      : [...bookmarks, current];
+    saveReaderProgress(slug, current, nextBookmarks, notes, pages.length);
+  }, [pages.length, bookmarks, current, saveReaderProgress, slug, notes]);
+
   const minutesLeft = useMemo(
     () => (pages.length ? estimateReadingMinutes(pages, current) : 0),
     [pages, current],
@@ -203,17 +386,24 @@ export function Reader({ slug }: { slug: string }) {
       ) {
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "ArrowLeft" && current > 0) {
         e.preventDefault();
         goto(current - 1);
       } else if (e.key === "ArrowRight" && current < pages.length - 1) {
         e.preventDefault();
         goto(current + 1);
+      } else if (e.key === "b" || e.key === "B") {
+        e.preventDefault();
+        toggleBookmark();
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        setFocusMode((v) => !v);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pages.length, current, goto]);
+  }, [pages.length, current, goto, toggleBookmark]);
 
   if (slug !== FREE && !canAccessPrivate) {
     return (
@@ -263,6 +453,9 @@ export function Reader({ slug }: { slug: string }) {
       </div>
     );
 
+  const bookTitle = slug === FREE ? "Pride and Prejudice" : book?.title || slug;
+  const bookAuthor = slug === FREE ? "Jane Austen" : book?.author || "";
+
   const chapters = pages
     .map((p, i) => ({ title: p.chapter, index: i }))
     .filter((p, i) => i === 0 || pages[i - 1].chapter !== p.title);
@@ -273,172 +466,381 @@ export function Reader({ slug }: { slug: string }) {
           .filter(({ p }) => p.text.toLowerCase().includes(q.toLowerCase()))
       : [];
 
+  const addNote = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleanedBody = noteBody.trim().replace(/\s*\u2014\s*/g, ", ");
+    const cleanedQuote = noteQuote.trim().replace(/\s*\u2014\s*/g, ", ");
+    if (!cleanedBody) return;
+    const entry: ReaderNote = {
+      id: uid(),
+      page: current,
+      chapter: pages[current].chapter,
+      ...(cleanedQuote ? { quote: cleanedQuote.slice(0, 300) } : {}),
+      body: cleanedBody.slice(0, 600),
+      createdAt: new Date().toISOString(),
+    };
+    const nextNotes = [entry, ...notes].slice(0, 200);
+    saveReaderProgress(slug, current, bookmarks, nextNotes, pages.length);
+    setNoteBody("");
+    setNoteQuote("");
+    toast.success(`Catatan disimpan pada halaman ${current + 1}.`);
+  };
+
+  const deleteNote = (id: string) => {
+    const nextNotes = notes.filter((item) => item.id !== id);
+    saveReaderProgress(slug, current, bookmarks, nextNotes, pages.length);
+    toast.success("Catatan dihapus.");
+  };
+
+  const copyNote = async (item: ReaderNote) => {
+    const excerptPart = item.quote ? `"${item.quote}" ` : "";
+    const text = `${excerptPart}${item.body} (${bookTitle}, ${bookAuthor}, Hal. ${item.page + 1})`;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("Catatan disalin ke clipboard.");
+    } catch {
+      toast.info("Tidak dapat menyalin otomatis. Pilih teks catatan secara manual.");
+    }
+  };
+
   return (
-    <div className={`reader reader-${theme}`}>
+    <div
+      className={`reader reader-${theme} reader-lh-${lineSpacing}${focusMode ? " reader-focus" : ""}`}
+    >
       <div className="reader-top wrap">
         <Link href="/rak-digital" className="text-link">
-          <ArrowLeft size={17} /> Rak digital
+          <ArrowLeft size={17} aria-hidden="true" /> Rak digital
         </Link>
         <div>
-          <strong>{slug === FREE ? "Pride and Prejudice" : book?.title}</strong>
-          <small>{slug === FREE ? "Jane Austen" : book?.author}</small>
+          <strong>{bookTitle}</strong>
+          <small>{bookAuthor}</small>
         </div>
-        <button
-          className="icon-button"
-          aria-label="Simpan bookmark"
-          aria-pressed={bookmarks.includes(current)}
-          onClick={() => {
-            const nextBookmarks = bookmarks.includes(current)
-              ? bookmarks.filter((n) => n !== current)
-              : [...bookmarks, current];
-            saveReaderProgress(slug, current, nextBookmarks);
-          }}
-        >
-          <Bookmark
-            fill={bookmarks.includes(current) ? "currentColor" : "none"}
-          />
-        </button>
+        <div className="reader-top-actions">
+          <button
+            type="button"
+            className={`reader-focus-btn${focusMode ? " active" : ""}`}
+            aria-pressed={focusMode}
+            onClick={() => setFocusMode((v) => !v)}
+          >
+            {focusMode ? (
+              <>
+                <Minimize2 size={15} aria-hidden="true" /> Keluar mode fokus
+              </>
+            ) : (
+              <>
+                <Maximize2 size={15} aria-hidden="true" /> Mode fokus
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Simpan bookmark"
+            aria-pressed={bookmarks.includes(current)}
+            onClick={toggleBookmark}
+          >
+            <Bookmark
+              aria-hidden="true"
+              fill={bookmarks.includes(current) ? "currentColor" : "none"}
+            />
+          </button>
+        </div>
       </div>
       <div className="reader-layout wrap">
         <aside>
-          <label>
-            Daftar isi
-            <Pick
-              label="Daftar isi"
-              value={String(
-                chapters.filter((c) => c.index <= current).at(-1)?.index || 0,
-              )}
-              onChange={(v) => goto(Number(v))}
-              options={chapters.map((c) => [String(c.index), c.title])}
-            />
-          </label>
-          <label>
-            Ukuran huruf
-            <div className="button-row">
-              <Button
-                variant="outline"
-                aria-label="Perkecil huruf"
-                disabled={size <= 16}
-                onClick={() => setSize((s) => s - 1)}
+          <div className="reader-tabs" role="tablist" aria-label="Panel alat baca">
+            {(
+              [
+                ["navigasi", "Navigasi"],
+                ["bookmark", `Bookmark (${bookmarks.length})`],
+                ["catatan", `Catatan (${notes.length})`],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                id={`reader-tab-${id}`}
+                aria-selected={sidebarTab === id}
+                aria-controls={`reader-panel-${id}`}
+                className="reader-tab"
+                onClick={() => setSidebarTab(id)}
               >
-                A−
-              </Button>
-              <span>{size}px</span>
-              <Button
-                variant="outline"
-                aria-label="Perbesar huruf"
-                disabled={size >= 28}
-                onClick={() => setSize((s) => s + 1)}
-              >
-                A+
-              </Button>
-            </div>
-          </label>
-          <label>
-            Tema baca
-            <Pick
-              value={theme}
-              onChange={setTheme}
-              label="Tema baca"
-              options={[
-                ["light", "Putih"],
-                ["paper", "Kertas"],
-                ["dark", "Malam"],
-              ]}
-            />
-          </label>
-          <label>
-            Cari dalam buku
-            <Input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Minimal 3 karakter"
-            />
-          </label>
-          <form
-            className="reader-jump"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const target = Number(jumpValue);
-              if (Number.isInteger(target) && target >= 1 && target <= pages.length) {
-                goto(target - 1);
-                setJumpValue("");
-              }
-            }}
-          >
-            <label>
-              Lompat ke halaman (1–{pages.length})
-              <div className="button-row" style={{ marginTop: 6 }}>
-                <Input
-                  type="number"
-                  min={1}
-                  max={pages.length}
-                  value={jumpValue}
-                  onChange={(e) => setJumpValue(e.target.value)}
-                  placeholder={`Hal. ${current + 1}`}
-                  aria-label="Lompat ke halaman"
-                />
-                <Button type="submit" variant="outline" size="sm">
-                  Buka
-                </Button>
-              </div>
-            </label>
-          </form>
-          {q.length >= 3 && (
-            <div className="reader-results">
-              <p>{matches.length} halaman cocok</p>
-              {matches.slice(0, 20).map(({ p, i }) => (
-                <button key={i} onClick={() => goto(i)}>
-                  {p.chapter} · Hal. {i + 1}
-                </button>
-              ))}
-            </div>
-          )}
-          <h3>Bookmark ({bookmarks.length})</h3>
-          {bookmarks.length ? (
-            [...bookmarks]
-              .sort((a, b) => a - b)
-              .map((n) => (
-                <button
-                  className="bookmark-link"
-                  onClick={() => goto(n)}
-                  key={n}
-                >
-                  Halaman {n + 1}
-                  <Bookmark size={14} />
-                </button>
-              ))
-          ) : (
-            <p className="muted small">
-              Tekan ikon bookmark untuk menyimpan halaman.
-            </p>
-          )}
-          <a
-            className="source-link"
-            href={
-              slug === FREE
-                ? "https://www.gutenberg.org/ebooks/1342"
-                : book?.source
-            }
-            target="_blank"
-            rel="noreferrer"
-          >
-            Sumber bacaan ↗
-          </a>
-          {slug === FREE && (
-            <a
-              className="source-link"
-              href="/reader/pride-and-prejudice.txt"
-              download
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {sidebarTab === "navigasi" && (
+            <div
+              id="reader-panel-navigasi"
+              role="tabpanel"
+              aria-labelledby="reader-tab-navigasi"
+              className="reader-tab-panel"
             >
-              Unduh teks & lisensi
-            </a>
+              <label>
+                Daftar isi
+                <Pick
+                  label="Daftar isi"
+                  value={String(
+                    chapters.filter((c) => c.index <= current).at(-1)?.index || 0,
+                  )}
+                  onChange={(v) => goto(Number(v))}
+                  options={chapters.map((c) => [String(c.index), c.title])}
+                />
+              </label>
+              <label>
+                Ukuran huruf
+                <div className="button-row">
+                  <Button
+                    variant="outline"
+                    aria-label="Perkecil huruf"
+                    disabled={size <= 16}
+                    onClick={() => setSize((s) => s - 1)}
+                  >
+                    A−
+                  </Button>
+                  <span>{size}px</span>
+                  <Button
+                    variant="outline"
+                    aria-label="Perbesar huruf"
+                    disabled={size >= 28}
+                    onClick={() => setSize((s) => s + 1)}
+                  >
+                    A+
+                  </Button>
+                </div>
+              </label>
+              <label>
+                Spasi baris
+                <div
+                  className="reader-spacing-group"
+                  role="group"
+                  aria-label="Pilih spasi baris"
+                >
+                  {(
+                    [
+                      ["compact", "Rapat"],
+                      ["normal", "Nyaman"],
+                      ["relaxed", "Lega"],
+                    ] as const
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`reader-spacing-btn${lineSpacing === val ? " active" : ""}`}
+                      aria-pressed={lineSpacing === val}
+                      onClick={() => setLineSpacing(val)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </label>
+              <label>
+                Tema baca
+                <Pick
+                  value={theme}
+                  onChange={(v) => setTheme(v as ReaderTheme)}
+                  label="Tema baca"
+                  options={[
+                    ["light", "Putih"],
+                    ["paper", "Kertas"],
+                    ["dark", "Malam"],
+                  ]}
+                />
+              </label>
+              <label>
+                Cari dalam buku
+                <Input
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Minimal 3 karakter"
+                />
+              </label>
+              <form
+                className="reader-jump"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const target = Number(jumpValue);
+                  if (
+                    Number.isInteger(target) &&
+                    target >= 1 &&
+                    target <= pages.length
+                  ) {
+                    goto(target - 1);
+                    setJumpValue("");
+                  }
+                }}
+              >
+                <label>
+                  Lompat ke halaman (1–{pages.length})
+                  <div className="button-row" style={{ marginTop: 6 }}>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={pages.length}
+                      value={jumpValue}
+                      onChange={(e) => setJumpValue(e.target.value)}
+                      placeholder={`Hal. ${current + 1}`}
+                      aria-label="Lompat ke halaman"
+                    />
+                    <Button type="submit" variant="outline" size="sm">
+                      Buka
+                    </Button>
+                  </div>
+                </label>
+              </form>
+              {q.length >= 3 && (
+                <div className="reader-results">
+                  <p>{matches.length} halaman cocok</p>
+                  {matches.slice(0, 20).map(({ p, i }) => (
+                    <button type="button" key={i} onClick={() => goto(i)}>
+                      {p.chapter} · Hal. {i + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <a
+                className="source-link"
+                href={
+                  slug === FREE
+                    ? "https://www.gutenberg.org/ebooks/1342"
+                    : book?.source
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                Sumber bacaan
+              </a>
+              {slug === FREE && (
+                <a
+                  className="source-link"
+                  href="/reader/pride-and-prejudice.txt"
+                  download
+                >
+                  Unduh teks & lisensi
+                </a>
+              )}
+            </div>
+          )}
+
+          {sidebarTab === "bookmark" && (
+            <div
+              id="reader-panel-bookmark"
+              role="tabpanel"
+              aria-labelledby="reader-tab-bookmark"
+              className="reader-tab-panel"
+            >
+              <h3>Bookmark ({bookmarks.length})</h3>
+              {bookmarks.length ? (
+                [...bookmarks]
+                  .sort((a, b) => a - b)
+                  .map((n) => (
+                    <button
+                      type="button"
+                      className="bookmark-link"
+                      onClick={() => goto(n)}
+                      key={n}
+                    >
+                      Halaman {n + 1}
+                      <Bookmark size={14} aria-hidden="true" />
+                    </button>
+                  ))
+              ) : (
+                <p className="muted small">
+                  Tekan ikon bookmark atau tombol B untuk menyimpan halaman ini.
+                </p>
+              )}
+            </div>
+          )}
+
+          {sidebarTab === "catatan" && (
+            <div
+              id="reader-panel-catatan"
+              role="tabpanel"
+              aria-labelledby="reader-tab-catatan"
+              className="reader-tab-panel"
+            >
+              <form className="reader-notes-form" onSubmit={addNote}>
+                <label>
+                  Kutipan singkat (opsional)
+                  <Input
+                    value={noteQuote}
+                    maxLength={300}
+                    placeholder="Salin kalimat favorit dari halaman ini"
+                    onChange={(e) => setNoteQuote(e.target.value)}
+                  />
+                </label>
+                <label>
+                  Catatan untuk Hal. {current + 1}
+                  <textarea
+                    required
+                    minLength={1}
+                    maxLength={600}
+                    value={noteBody}
+                    placeholder="Tulis catatan atau refleksi singkat Anda"
+                    onChange={(e) => setNoteBody(e.target.value)}
+                  />
+                </label>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!noteBody.trim()}
+                >
+                  Simpan catatan
+                </Button>
+              </form>
+              {notes.length > 0 ? (
+                <div className="reader-note-list">
+                  {notes.map((item) => (
+                    <article className="reader-note-card" key={item.id}>
+                      <p className="muted small" style={{ marginBottom: 6 }}>
+                        {item.chapter} · Hal. {item.page + 1}
+                      </p>
+                      {item.quote && (
+                        <blockquote className="reader-note-quote">
+                          &ldquo;{item.quote}&rdquo;
+                        </blockquote>
+                      )}
+                      <p className="reader-note-body">{item.body}</p>
+                      <div className="reader-note-actions">
+                        <button
+                          type="button"
+                          className="text-link small"
+                          onClick={() => goto(item.page)}
+                        >
+                          Buka Hal. {item.page + 1}
+                        </button>
+                        <button
+                          type="button"
+                          className="text-link small"
+                          onClick={() => void copyNote(item)}
+                        >
+                          <Copy size={12} aria-hidden="true" /> Salin
+                        </button>
+                        <button
+                          type="button"
+                          className="text-link small"
+                          onClick={() => deleteNote(item.id)}
+                        >
+                          <Trash2 size={12} aria-hidden="true" /> Hapus
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted small">
+                  Belum ada catatan. Tambahkan catatan pada halaman yang sedang
+                  Anda baca.
+                </p>
+              )}
+            </div>
           )}
         </aside>
         <article className="reading-page" style={{ fontSize: size }}>
-          <p className="eyebrow">
-            {slug === FREE ? "JANE AUSTEN" : book?.author}
-          </p>
+          <p className="reader-author">{bookAuthor}</p>
           <h1>{pages[current].chapter}</h1>
           {pages[current].text.split("\n\n").map((p, i) => (
             <p key={i}>
@@ -472,7 +874,7 @@ export function Reader({ slug }: { slug: string }) {
               disabled={current === 0}
               onClick={() => goto(current - 1)}
             >
-              <ArrowLeft size={16} /> Sebelumnya
+              <ArrowLeft size={16} aria-hidden="true" /> Sebelumnya
             </Button>
             <span>
               {current + 1} / {pages.length}
@@ -481,7 +883,7 @@ export function Reader({ slug }: { slug: string }) {
               disabled={current === pages.length - 1}
               onClick={() => goto(current + 1)}
             >
-              Berikutnya <ArrowRight size={16} />
+              Berikutnya <ArrowRight size={16} aria-hidden="true" />
             </Button>
           </div>
           <Progress
@@ -490,12 +892,16 @@ export function Reader({ slug }: { slug: string }) {
           />
           <p className="muted small center">
             {Math.round(((current + 1) / pages.length) * 100)}% dibaca ·{" "}
-            <Clock size={12} style={{ display: "inline", verticalAlign: "-1px" }} />{" "}
+            <Clock
+              size={12}
+              aria-hidden="true"
+              style={{ display: "inline", verticalAlign: "-1px" }}
+            />{" "}
             ±{minutesLeft} menit tersisa ·{" "}
             {state.session
               ? "Tersinkron ke akun Anda"
               : "Tersimpan di perangkat ini"}{" "}
-            · Gunakan tombol ← / → di keyboard
+            · Pintasan: ← / → halaman, B bookmark, F fokus
           </p>
         </article>
       </div>

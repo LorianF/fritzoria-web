@@ -5,6 +5,7 @@ import {
   LIVE_BUYER_SURCHARGE,
   liveEnvironmentEnabled,
   liveKey,
+  liveWebhookToken,
   livePayload,
   publicLiveSession,
   validateChannelAmount,
@@ -28,22 +29,30 @@ const liveSession = {
   },
 };
 
-test('Xendit Live fails closed unless explicitly enabled with xnd_production_ key', () => {
+test('Xendit Live fails closed unless explicitly enabled with dedicated live env vars', () => {
   assert.equal(LIVE_BUYER_SURCHARGE, 0);
   assert.equal(liveEnvironmentEnabled({ XENDIT_LIVE_ENABLED: 'false', XENDIT_LIVE_SECRET_KEY: 'xnd_production_ok' }), false);
   assert.equal(liveEnvironmentEnabled({ XENDIT_LIVE_ENABLED: 'true', XENDIT_LIVE_SECRET_KEY: 'xnd_development_no' }), false);
   assert.equal(liveEnvironmentEnabled({ XENDIT_LIVE_ENABLED: 'true', XENDIT_LIVE_SECRET_KEY: 'xnd_production_ok' }), true);
-  assert.equal(liveEnvironmentEnabled({ XENDIT_LIVE_ENABLED: 'true', XENDIT_SECRET_KEY: 'xnd_production_fallback' }), true);
+  assert.equal(liveEnvironmentEnabled({ XENDIT_LIVE_ENABLED: 'true', XENDIT_SECRET_KEY: 'xnd_production_fallback' }), false);
 
   for (const env of [
     {},
     { XENDIT_LIVE_ENABLED: 'false', XENDIT_LIVE_SECRET_KEY: 'xnd_production_ok' },
     { XENDIT_LIVE_ENABLED: 'true', XENDIT_LIVE_SECRET_KEY: 'xnd_development_bad' },
+    { XENDIT_LIVE_ENABLED: 'true', XENDIT_SECRET_KEY: 'xnd_production_fallback' },
     { XENDIT_LIVE_ENABLED: 'true', XENDIT_SECRET_KEY: 'xnd_public_production_bad' },
   ]) {
     assert.throws(() => liveKey(env));
   }
   assert.equal(liveKey({ XENDIT_LIVE_ENABLED: 'true', XENDIT_LIVE_SECRET_KEY: 'xnd_production_fixture' }), 'xnd_production_fixture');
+
+  assert.equal(liveWebhookToken({}), '');
+  assert.equal(liveWebhookToken({ XENDIT_WEBHOOK_TOKEN: 'sandbox-only-token' }), '');
+  assert.equal(
+    liveWebhookToken({ XENDIT_LIVE_WEBHOOK_TOKEN: 'live-only-token', XENDIT_WEBHOOK_TOKEN: 'sandbox-token' }),
+    'live-only-token',
+  );
 });
 
 test('Live channels include QRIS, e-wallets, VAs and enforce channel minimums + exact item totals', () => {

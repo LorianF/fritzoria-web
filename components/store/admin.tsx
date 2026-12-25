@@ -17,7 +17,6 @@ import {
   Mail,
   ArrowLeft,
   Tags,
-  ArrowRight,
 } from "lucide-react";
 import {
   SidebarProvider,
@@ -52,7 +51,7 @@ import { useStore } from "./provider";
 import { Button, Input, Go, Cover, PageHead, Pick } from "./shared";
 import { Confirm } from "./account";
 import { money, slugify, isPaid, validISBN } from "@/lib/store/logic";
-import type { Book, Profile, ReadingMoodId } from "@/lib/store/types";
+import type { Book, BookWaitlistEntry, Profile, ReadingMoodId } from "@/lib/store/types";
 import { READING_MOODS } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
@@ -65,13 +64,18 @@ import {
 import {
   createRemoteVoucher,
   deleteRemoteVoucher,
+  loadBookWaitlist,
   loadNewsletterSubscribers,
   moderateRemoteReview,
   saveStoreBanner,
   toggleRemoteVoucher,
   type NewsletterSubscriber,
 } from "@/lib/supabase/store-features";
-import { ordersToCsv, subscribersToCsv } from "@/lib/store/admin-analytics";
+import {
+  ordersToCsv,
+  subscribersToCsv,
+  waitlistToCsv,
+} from "@/lib/store/admin-analytics";
 import { AdminSalesChart } from "./admin-charts";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
@@ -130,6 +134,8 @@ export function Admin({ section = "" }: { section?: string }) {
   const [customersReady, setCustomersReady] = useState(false);
   const [subscribers, setSubscribers] = useState<NewsletterSubscriber[]>([]);
   const [subscribersReady, setSubscribersReady] = useState(false);
+  const [waitlist, setWaitlist] = useState<BookWaitlistEntry[]>([]);
+  const [waitlistReady, setWaitlistReady] = useState(false);
   const [methodFilter, setMethodFilter] = useState("all");
   useEffect(() => {
     if (!isAdmin) return;
@@ -148,6 +154,14 @@ export function Admin({ section = "" }: { section?: string }) {
       .catch(() => {})
       .finally(() => {
         if (active) setSubscribersReady(true);
+      });
+    loadBookWaitlist()
+      .then((list) => {
+        if (active) setWaitlist(list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setWaitlistReady(true);
       });
     return () => { active = false; };
   }, [isAdmin]);
@@ -253,7 +267,7 @@ export function Admin({ section = "" }: { section?: string }) {
           <Link href="/admin" className="brand">
             <span className="brand-mark">f.</span>
             <span>
-              Fritzoria<small className="brand-caption">STUDIO</small>
+              Fritzoria<small className="brand-caption">Studio</small>
             </span>
           </Link>
         </SidebarHeader>
@@ -364,6 +378,10 @@ export function Admin({ section = "" }: { section?: string }) {
                     }{" "}
                     permintaan retur
                   </p>
+                  <p>
+                    {waitlistReady ? waitlist.length : "-"} permintaan daftar
+                    tunggu stok / preorder
+                  </p>
                   <Go href="/admin/pesanan" outline>
                     Kelola pesanan
                   </Go>
@@ -374,7 +392,6 @@ export function Admin({ section = "" }: { section?: string }) {
                 <section className="panel">
                   <div className="section-head">
                     <div>
-                      <p className="eyebrow">PERINGATAN INVENTARIS</p>
                       <h2>Stok menipis (&lt; 5 eksemplar)</h2>
                     </div>
                     <Go href="/admin/produk" outline>
@@ -530,7 +547,7 @@ export function Admin({ section = "" }: { section?: string }) {
                             })
                           }
                         >
-                          <Minus size={13} />
+                          <Minus size={13} aria-hidden="true" />
                         </button>
                         <span className={b.stock < 5 ? "stock-low" : ""}>{b.stock}</span>
                         <button
@@ -543,7 +560,7 @@ export function Admin({ section = "" }: { section?: string }) {
                             })
                           }
                         >
-                          <Plus size={13} />
+                          <Plus size={13} aria-hidden="true" />
                         </button>
                       </div>
                     </TableCell>
@@ -607,9 +624,10 @@ export function Admin({ section = "" }: { section?: string }) {
                         </Confirm>
                         <Link
                           href={`/buku/${b.slug}`}
+                          className="text-link small"
                           aria-label={`Lihat ${b.title}`}
                         >
-                          <ArrowRight size={16} />
+                          Lihat
                         </Link>
                       </div>
                     </TableCell>
@@ -641,6 +659,56 @@ export function Admin({ section = "" }: { section?: string }) {
                   Berikutnya
                 </Button>
               </div>
+              <section className="panel" style={{ marginTop: 26 }}>
+                <div className="section-head">
+                  <div>
+                    <h2>Daftar tunggu stok ({waitlist.length})</h2>
+                    <p className="muted small">
+                      Pembaca yang meminta pengingat saat buku habis atau
+                      preorder tersedia kembali.
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!waitlist.length}
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 10);
+                      downloadCsv(
+                        `fritzoria-waitlist-${stamp}.csv`,
+                        waitlistToCsv(waitlist),
+                      );
+                      toast.success("Daftar tunggu stok diekspor ke CSV.");
+                    }}
+                  >
+                    <Download size={15} aria-hidden="true" /> Export CSV
+                  </Button>
+                </div>
+                {!waitlistReady ? (
+                  <p className="muted">Memuat daftar tunggu stok…</p>
+                ) : waitlist.length ? (
+                  <div className="low-stock-list">
+                    {waitlist.slice(0, 25).map((entry) => (
+                      <div className="low-stock-row" key={entry.id}>
+                        <div>
+                          <strong>{entry.email}</strong>
+                          <small className="muted">
+                            {books.find((b) => b.slug === entry.bookSlug)
+                              ?.title || entry.bookSlug}
+                          </small>
+                        </div>
+                        <small className="muted">
+                          {new Date(entry.createdAt).toLocaleDateString("id-ID")}
+                        </small>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">
+                    Belum ada permintaan daftar tunggu stok atau preorder.
+                  </p>
+                )}
+              </section>
             </>
           )}
           {section === "kategori" && (
@@ -1454,7 +1522,7 @@ function BookEditor({ book, close }: { book: Book | null; close: () => void }) {
               <Input
                 name="excerptLabel"
                 maxLength={200}
-                placeholder="Contoh: Bab 1 — Pembuka"
+                placeholder="Contoh: Bab 1: Pembuka"
                 defaultValue={book?.firstPageExcerpt?.chapterLabel || ""}
               />
             </label>

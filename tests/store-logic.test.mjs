@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import {totals,cartError,validISBN,ratingFor} from '../lib/store/logic.ts';
+import {totals,cartError,validISBN,ratingFor,estimateShippingZone,suggestFreeShippingFillers} from '../lib/store/logic.ts';
 const catalog=JSON.parse(fs.readFileSync(new URL('../lib/store/catalog.json',import.meta.url),'utf8'));
 const book=catalog.find(b=>b.slug==='laut-bercerita');
 const voucher={code:'BACA10',percent:10,max:30000,min:150000,active:true};
@@ -38,4 +38,22 @@ test('reader contains all 61 chapters and full text license',()=>{
  const pages=JSON.parse(fs.readFileSync(new URL('../public/reader/pride-and-prejudice.json',import.meta.url),'utf8'));
  assert.equal(new Set(pages.map(p=>p.chapter)).size,61);assert.ok(pages.length>300);
  assert.match(fs.readFileSync(new URL('../public/reader/pride-and-prejudice.txt',import.meta.url),'utf8'),/PROJECT GUTENBERG/);
+});
+test('estimateShippingZone resolves Indonesian zones, postal codes, and free-shipping threshold',()=>{
+ const jkt=estimateShippingZone('Jakarta Selatan',100000);
+ assert.equal(jkt.zone,'Jabodetabek');assert.equal(jkt.regulerDays,'1-2 hari kerja');assert.equal(jkt.regulerCost,18000);assert.equal(jkt.ekspresCost,30000);assert.equal(jkt.freeShipping,false);assert.equal(jkt.remainingForFree,150000);
+ const bdg=estimateShippingZone('40115',260000);
+ assert.equal(bdg.zone,'Pulau Jawa');assert.equal(bdg.regulerCost,0);assert.equal(bdg.ekspresCost,0);assert.equal(bdg.freeShipping,true);assert.equal(bdg.remainingForFree,0);
+ assert.equal(estimateShippingZone('Denpasar',100000).zone,'Sumatra, Bali & NTB');
+ assert.equal(estimateShippingZone('Makassar',100000).zone,'Kalimantan & Sulawesi');
+ assert.equal(estimateShippingZone('Jayapura',100000).zone,'Maluku, NTT & Papua');
+ assert.equal(estimateShippingZone('',100000).zone,'Seluruh Indonesia');
+});
+test('suggestFreeShippingFillers picks non-cart in-stock books near remaining gap',()=>{
+ assert.deepEqual(suggestFreeShippingFillers(catalog,[],0,3),[]);
+ const picks=suggestFreeShippingFillers(catalog,[{slug:book.slug,format:'fisik',qty:1}],100000,3);
+ assert.equal(picks.length,3);
+ assert.equal(picks.some(p=>p.slug===book.slug),false);
+ assert.ok(picks.every(p=>!p.hidden&&!p.preorder&&p.stock>0));
+ assert.ok(picks[0].price>=100000);
 });

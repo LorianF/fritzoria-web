@@ -3,12 +3,191 @@
 Dial: ENERGY 2 / RHYTHM 3 / MOTION 1
 
 ## Design Read
-Indonesian independent physical and digital bookstore (`Fritzoria`) for readers of fiction, literature, and non-fiction, set in a warm archival paper-and-ink bookshop language.
+Reading this as: Indonesian independent physical and digital bookstore (`Fritzoria`) for readers of fiction, literature, and non-fiction, set in a crisp **Navy Blue and White** clothbound editorial bookshop language, dial `ENERGY 2 / RHYTHM 3 / MOTION 1`.
 
-## Visual Identity & Decisions (R-31)
-- **Palette (R-01, R-29):** Warm uncoated paper canvas (`#FAF7F2`), crisp white book/form cards (`#FFFFFF`), paper recess (`#F2ECE2`), hairline ink rules (`#DDD5C7`), deep charcoal ink (`#1C1917`), readable muted ink (`#57534E`), clothbound forest spine (`#1B4332`) for brand mark, links, and footer, and one restrained rust-bookmark accent (`#9A3412`) reserved for real discounts, low-stock alerts, and active states.
-- **Typography (R-06):** Editorial serif (`Georgia, 'Iowan Old Style', Cambria, 'Times New Roman', serif`) for page headings and spotlight titles paired with clean humanist sans (`'Segoe UI', system-ui, -apple-system, sans-serif`) for UI controls, metadata, and prices. No wide-tracked all-caps eyebrow badges above headlines (R-09) and no em dashes in agent-authored copy (R-02).
-- **Shape & Elevation (R-11, R-12):** Crisp book-edge corners (`2px` to `4px` radius), flat surfaces grouped by whitespace and hairline dividers instead of nested bordered boxes or heavy drop shadows. Only overlays (search dropdown, dialogs, support panel) carry elevation shadows.
-- **Rhythm & Composition (R-05, C-3):** Sections vary visibly across the homepage: open editorial hero with featured titles on warm paper, understated horizontal category index (no numbered `01-08` template boxes), de-duplicated curated shelf, asymmetric single-book editorial spread, new arrivals shelf with distinct books, honest free-reader section pointing to the real *Pride and Prejudice* full-text reader, and fiction shelf. No generic trust-icon strips, no duplicate voucher ribbons, no tacked-on newsletter box, and no decorative arrows on buttons (R-04, R-08).
-- **Motion (R-19):** Dial 1 (hover, focus, and press feedback only). No pulsing, floating, or looping animations, and full `prefers-reduced-motion: reduce` support (R-39).
-- **Accessibility & Mobile (R-03, R-25, R-32, R-39, R-40):** Every foreground/background pair verified >= 4.5:1 for normal text and >= 3:1 for non-text UI borders/focus rings. Native interactive elements with `cursor: pointer`, visible `:focus-visible` ring, labeled mobile menu button, >= 44px touch targets on narrow viewports, sized media with `fetchPriority="high"` on hero covers, and zero horizontal overflow across phone, tablet, and desktop widths.
+## Identity Motif & Visual Decisions (R-01, R-20, R-29, R-30, R-31)
+- **Identity Motif:** Italic serif `f.` monogram pressed inside a deep navy clothbound spine block, paired with pure white gallery pages, cool porcelain editorial bands, and hairline horizontal dividers. No generic blue-purple gradients, no glassmorphism, no bento mosaics, no decorative glows, and no product cloning (R-01, R-07, R-10, R-13, R-30).
+- **Palette Restraint (R-29):** Strictly two core brand navies (`#132B4C` and `#0F2340`) plus one restrained interactive accent (`#1E4E8C`) and one semantic alert crimson (`#A61B1B`) over neutral pure white, cool porcelain, and slate. Zero warm-paper or forest-green remnants (`#FBF8F3`, `#FAF7F2`, `#1B4332`, `#143326`, `#FEF2EB`, `#E6F2EA`, `#EAE4D8`, `#C8D3CB`, `#9A3412`).
+- **Why White + Navy Blue (R-31):** Pure white pages let colorful book jackets stand out like an independent print gallery while deep clothbound navy anchors navigation, typography, and structural bands with literary authority.
+- **Why Typography (R-06, R-31):** `Newsreader` (`--font-serif`, fallback `Georgia, 'Iowan Old Style', Cambria, serif`) brings bookish warmth to headings, brand wordmark, book titles, and long-form reading; `Plus Jakarta Sans` (`--font-sans`, fallback `'Segoe UI', system-ui, -apple-system, sans-serif`) keeps Indonesian UI labels, metadata, and `tabular-nums` Rupiah prices sharp and scannable.
+- **Why Shape & Elevation (R-11, R-12, R-31):** Crisp book-edge corners (`3px` to `6px` radius; no pill-everywhere styling). Flat surfaces grouped by whitespace and hairline dividers instead of nested bordered boxes. Strip `shadow-xs` from non-overlay buttons/inputs/selects; apply elevation shadows strictly to overlays (`.search-results`, Mini-Cart `Sheet`, `.look-inside-modal`, `.support-launcher`, `.support-widget-panel`, Radix dialogs/popovers) using cool navy tint `rgba(13, 27, 42, 0.14)` to `rgba(13, 27, 42, 0.28)`.
+- **Why Rhythm & Composition (R-05, C-3, R-31):** Visible section variety across the homepage (RHYTHM 3): open editorial hero on white with three eager 2:3 book covers, understated horizontal category index, de-duplicated curated shelf, asymmetric single-book editorial spread on cool porcelain, Mood Curator band, new arrivals shelf, honest free-reader feature pointing to *Pride and Prejudice* with a `3px` top navy accent rule, fiction shelf, quiet two-column `.home-bulletin` editorial dispatch band on cool porcelain, and asymmetric 3-column navy footer (brand + Belanja + Layanan). No template trust bars, no fabricated stats/testimonials, no generic 4-column footer.
+- **Why Motion (R-19, R-39, R-31):** MOTION 1 (hover, focus, and press feedback only). Remove hover `translateY(-1px)` card lifts on `.checkout-method-card` and `.simulation-method`. No infinite pulsing, shimmer, or looping animations (including payment countdown indicators, which update calmly on a 1-minute tick), with full `@media (prefers-reduced-motion: reduce)` support.
+
+## Locked CSS Tokens & Verified WCAG AA Contrast (R-25, R-32, R-34)
+
+```css
+:root {
+  /* Surfaces */
+  --background: #FFFFFF;
+  --card: #FFFFFF;
+  --popover: #FFFFFF;
+  --secondary: #F3F6FA;        /* Cool porcelain editorial band */
+  --muted: #F3F6FA;
+  --accent: #E3ECF6;           /* Ice-navy hover tint & meter/progress track */
+  --accent-tint: #E8F0FA;      /* Light cobalt badge/qualified banner/active-option tint */
+
+  /* Ink */
+  --foreground: #0D1B2A;       /* Midnight navy ink: 17.39:1 on #FFF, 16.05:1 on #F3F6FA, 15.14:1 on #E8F0FA */
+  --card-foreground: #0D1B2A;
+  --popover-foreground: #0D1B2A;
+  --secondary-foreground: #0D1B2A;
+  --accent-foreground: #0D1B2A;
+  --muted-foreground: #465569; /* Editorial slate ink: 7.60:1 on #FFF, 7.01:1 on #F3F6FA, 6.37:1 on #E3ECF6 */
+
+  /* Brand Navy (structural & editorial emphasis) */
+  --primary: #132B4C;          /* Clothbound navy: 14.21:1 w/ #FFF, 13.11:1 on #F3F6FA, 12.37:1 on #E8F0FA */
+  --primary-foreground: #FFFFFF;
+  --brand-navy: #132B4C;
+  --brand-navy-hover: #1D4273; /* Hover navy: 10.10:1 w/ #FFF, 9.32:1 on #F3F6FA */
+  --brand-navy-deep: #0F2340;  /* Footer, admin sidebar, auth story, support header: 15.73:1 w/ #FFF */
+
+  /* Restrained Interactive Accent (links, focus ring, .count, stars, spine meter) */
+  --accent-cobalt: #1E4E8C;    /* 8.32:1 on #FFF, 7.68:1 on #F3F6FA, 7.24:1 on #E8F0FA */
+
+  /* Semantic Alert (strictly -XX% discounts, low/out-of-stock, form errors, expired payment, waiting_customer) */
+  --destructive: #A61B1B;      /* 7.52:1 on #FFF, 6.87:1 on #FEF2F2 */
+  --accent-alert: #A61B1B;
+  --alert-tint: #FEF2F2;
+  --alert-border: #B44141;     /* 5.09:1 on #FEF2F2, 5.57:1 on #FFF */
+
+  /* Borders & Focus (strict separation of decorative dividers vs interactive controls) */
+  --border: #D5DFEB;           /* Decorative dividers, table rows, cover frames ONLY */
+  --input: #66788F;            /* ALL interactive control borders: 4.52:1 on #FFF, 4.17:1 on #F3F6FA, 3.79:1 on #E3ECF6 */
+  --ring: #1E4E8C;             /* Light-surface :focus-visible outline: 8.32:1 on #FFF */
+  --ring-on-dark: #93C5FD;     /* Dark-navy :focus-visible outline: 8.72:1 on #0F2340, 6.23:1 on #1D3B66 */
+
+  /* Typography, Reader Line Heights & Radii */
+  --font-serif: var(--font-newsreader), Georgia, 'Iowan Old Style', Cambria, serif;
+  --font-sans: var(--font-jakarta), 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --reader-lh-compact: 1.65;
+  --reader-lh-normal: 1.95;
+  --reader-lh-relaxed: 2.2;
+  --radius: 0.25rem;
+
+  /* Admin Sidebar */
+  --sidebar: #0F2340;
+  --sidebar-foreground: #E8EEF5;          /* 13.47:1 on #0F2340 */
+  --sidebar-primary: #FFFFFF;
+  --sidebar-primary-foreground: #0F2340;  /* 15.73:1 */
+  --sidebar-accent: #1D3B66;              /* 11.23:1 w/ #FFFFFF */
+  --sidebar-accent-foreground: #FFFFFF;
+  --sidebar-border: #5B78A0;              /* Divider-only on #0F2340 (3.48:1); never use on #1D3B66 */
+  --sidebar-ring: #93C5FD;                /* 8.72:1 on #0F2340 */
+}
+```
+
+### Accent Restraint Rules (R-29, Part 3)
+- `--brand-navy` (`#132B4C`) owns structural and editorial markers: brand mark, primary CTA buttons, active tabs/pills, Look Inside drop-cap and chapter label, chart bars, progress bar indicators, and deep structural containers (`#0F2340`).
+- `--accent-cobalt` (`#1E4E8C`) is the single restrained interactive accent: inline `.text-link` / hover links, light-surface `:focus-visible` ring, header `.count` badge, rating stars, spine meter fill, and favicon bookmark ribbon.
+- `--accent-alert` (`#A61B1B`) is strictly semantic: real `-XX%` discount tags, low/out-of-stock states (`.stock-urgent`, `.stock-low`, `.card-state`), `.form-error`, expired payment alerts, and `.support-status.waiting_customer`.
+
+### Status, Badge & Interactive Surface Mapping
+- `.status-sim`, `.test-flag`, `.support-status.resolved`, `.free-ship-banner.qualified`, `.payment-countdown`: `#E8F0FA` fill, `#132B4C` text (12.37:1), `#66788F` border (3.93:1; or `#132B4C` for qualified banner).
+- `.discount`, `.stock-urgent`, `.form-error`, `.payment-countdown.expired`, `.support-status.waiting_customer`: `#FEF2F2` fill, `#A61B1B` text (6.87:1), `#B44141` border (5.09:1).
+- `.sandbox-banner`: `#F3F6FA` fill, `4px solid #132B4C` left state indicator (marks non-live sandbox mode, R-01/R-31), `#0D1B2A` text, `#465569` secondary copy, badge `#FFFFFF` fill / `#132B4C` text / `#66788F` border.
+- `.save-book`: `#FFFFFF` fill, `1px solid var(--input)` (`#66788F`, 4.52:1), `#0D1B2A` icon; `.save-book.saved`: `#132B4C` fill/border with `#FFFFFF` icon (14.21:1).
+- `.search-wrap form:focus-within`: `border-color: var(--accent-cobalt)` and `box-shadow: 0 0 0 2px rgba(30, 78, 140, 0.2)`.
+- Dark-surface `:focus-visible` override: `outline: 2px solid var(--ring-on-dark)` (`#93C5FD`) inside `footer`, `.admin-sidebar`, `.auth-story`, and `.support-widget-panel > header`; `outline: 2px solid #8CC2FF` inside `.reader-dark` and `.look-inside-modal.tint-night`.
+
+## Copy, Typography & Icon Hygiene (R-02, R-04, R-06, R-08, R-09, R-15, R-16)
+- **No em dashes (`—`):** Zero em dashes in all agent-authored UI copy, tooltips, notifications, quote citations, reading notes placeholders, waitlist/bulletin copy, and database excerpts (use comma, period, colon, or parentheses).
+- **No wide-tracked all-caps eyebrow badges (R-09):** Remove `.eyebrow` uppercase + letter-spacing ornaments above headings; omit redundant eyebrows where the heading already names the section, or render concise sentence-case metadata when it adds real information.
+- **No decorative button arrows (R-08):** Strip decorative `ArrowRight` / `↗` icons from CTA buttons and links. Keep directional `ArrowLeft` / `ArrowRight` strictly on functional previous/next pagination controls (Reader pager and Look Inside pager) and explicit back links.
+- **Minimum readable micro-copy:** Keep all badge/helper labels (`.test-flag`, `.sandbox-banner > span`, `.checkout-progress li`, `.support-message time`, `.payment-countdown`) at `>= 11px` with restrained tracking.
+
+## Component Specifications (Core Storefront)
+
+### Header, Smart Search & Mobile Navigation (`<= 767px`, R-03, R-32, R-39)
+- Pure white `#FFFFFF` sticky header with `#D5DFEB` hairline bottom rule and `#132B4C` `f.` brand mark. Active desktop navigation underline uses `2px solid #132B4C`.
+- **Single-row mobile top bar (`<= 767px`):** Budget widths carefully (`padding-inline: 16px`, tight gaps `4px`, `grid-template-columns: auto minmax(0, 1fr) auto` on row 1 while Search sits full-width on row 2): labeled `Menu` button (`min-height: 44px`, compact horizontal padding), compact `Fritzoria` brand (`18px` to `19px`, `26x30px` `f.` mark), and three `44x44px` action controls (Wishlist, Account, Cart) so 360px to 390px viewports stay strictly single-row with zero icon wrapping above Search and zero horizontal overflow.
+- **Smart Header Search (`.search-wrap`, `.search-results`):**
+  - Clear (`X`) `<button type="button">` inside the search bar whenever `q` is non-empty (`aria-label="Hapus pencarian"`, `>= 32px` desktop / `40px` mobile inside `44px` bar, `#465569` icon, hover `#0D1B2A`).
+  - Persist up to 5 recent search queries in `localStorage` (`fritzoria-recent-searches`); when focused with empty query, show removable recent search chips (`1px solid var(--input)`, `#FFFFFF` fill, `min-height: 36px` desktop / `44px` mobile) + `"Hapus riwayat"` action above `"Baru dilihat"`.
+  - Popover `.search-results` uses `max-height: min(60dvh, 420px); overflow-y: auto;` so mobile keyboards/viewports never clip items.
+  - Full keyboard listbox navigation (`role="listbox"`, `role="option"`, `aria-activedescendant`): `ArrowDown`/`ArrowUp` moves highlight (`background: var(--accent-tint)`, `#0D1B2A` text at 15.14:1), `Enter` navigates to highlighted option (or submits search), `Escape` closes popover.
+  - Each book match displays 2:3 cover, serif title, author, `tabular-nums` price (`money(book.price)`), and short reading duration (`estimate.shortDuration`).
+
+### Hero, Book Shelves, Cards & Editorial Bulletin (`/` + `/katalog`, R-03, R-12, R-14, R-40)
+- Pure white `.home-hero` with deep navy primary CTA (`#132B4C`, hover `#1D4273`), outline secondary CTA (`#66788F` border), and three eager `fetchPriority="high"` 2:3 covers framed on `#F3F6FA` with `#D5DFEB` hairline (hover `#1E4E8C`).
+- Book cards stay flat and unboxed on white; covers enforce strict `aspect-ratio: 2 / 3`.
+- **Card Actions & Tap Targets:** Keep `.card-actions` `flex-wrap: nowrap` with `.card-add` (`height: auto; min-height: 40px` desktop / `44px` mobile; `white-space: normal; line-height: 1.25`) paired beside a `flex-shrink: 0` `.card-preview-btn` (`40x40px` desktop, `44x44px` mobile, `#66788F` border, `#132B4C` icon). `.save-book` also meets `44x44px` on mobile (`<= 767px`). `.reading-badge-compact` wraps cleanly with `> span { white-space: nowrap; }`.
+- **Catalog Duration Filter & Sort (`/katalog`):**
+  - Add `Durasi baca` filter in `.filters` synced to `?durasi=quick` (`Bacaan cepat, <= 3,5 jam`) and `?durasi=deep` (`Bacaan mendalam, > 3,5 jam`), plus duration sorts (`singkat`: `Bacaan tersingkat`, `panjang`: `Bacaan terpanjang`).
+  - Surface active `durasi` as a removable `.filter-chip` in `.active-filters`.
+  - Homepage `MoodCurator` `"Jelajahi mood ini di katalog"` link preserves BOTH active `mood` and `durasi` query params.
+- **Editorial Bulletin Band (`.home-bulletin` on `/`):**
+  - Uses class `.home-bulletin` (never `.newsletter`) at the bottom of Homepage `/` above `<footer>`, matching RHYTHM 3 editorial pacing.
+  - Flat cool porcelain `#F3F6FA` surface (`border-top: 1px solid #D5DFEB`, `border-radius: 4px`, zero drop shadow, zero nested boxes). Two-column horizontal layout on desktop (`minmax(0, 1.1fr) minmax(0, 1fr)`), stacked single-column on `<= 767px`.
+  - Left column: heading `"Buletin Rak Baru"` + one specific sentence explaining real updates (judul baru di katalog dan edisi bacaan klasik gratis; zero fake subscriber counts, zero buzzwords).
+  - Right column: visible `<label for="home-bulletin-email">`, email `<Input>` (`1px solid #66788F`), and Navy `"Berlangganan"` button (`min-height: 44px`), wired to `subscribeRemoteNewsletter()` with distinct loading, created, already-subscribed (`#E8F0FA` + `#132B4C`), and error (`#FEF2F2` + `#A61B1B`) states (R-27).
+
+### Mood Curator, PDP Reading Tools, Shipping Estimator, Pair Bundle & Waitlist (`/buku/[slug]`)
+- **Mood Curator:** Flat editorial surface, `.mood-tab` styled with `1px solid var(--input)` (`#66788F`) on `#FFFFFF` (active: `#132B4C` fill + `#FFFFFF` text), `.mood-duration-pill` with `1px solid var(--input)` (active: `#E8F0FA` fill + `#132B4C` border and text).
+- **PDP Reading Badge & Mood Links:** `.reading-badge` sits on `#F3F6FA` with `#D5DFEB` top/bottom hairline. `.reading-pace-pill` and `.pdp-mood-chip` carry explicit `1px solid var(--input)` (`#66788F`), `gap: 8px`, `min-height: 36px` desktop / `44px` mobile, `#FFFFFF` background, and `#132B4C` active fill with `#FFFFFF` text. `.product-media [data-slot=button]` wraps cleanly (`white-space: normal; height: auto; min-height: 44px`).
+- **Regional Shipping-Zone Estimator (`.shipping-check`):**
+  - Powered by `estimateShippingZone(destination, combinedSubtotal)` in `lib/store/logic.ts` (regional Indonesian tiers: Jabodetabek, Jawa, Sumatra/Bali/NTB, Kalimantan/Sulawesi, Maluku/Papua) and combines current `qty * price` with existing physical cart subtotal.
+  - Displays a flat `#F3F6FA` estimate note inside `.shipping-check` with honest `"Estimasi waktu kirim"` range, regular/express tariff, and clear free-shipping qualification status (`#132B4C` bold when qualified).
+- **Curated Pair Quick-Bundle (`.pair-bundle-bar`):**
+  - Rendered as a flat `#F3F6FA` bar (`border-top` & `border-bottom: 1px solid #D5DFEB`, zero nested card borders) directly above the `"Pasangan baca serasi"` grid when both the current book and top paired book are purchasable in-stock physical editions.
+  - Shows both titles, combined `tabular-nums` total, remaining gap to `Rp250.000` (or `"Gratis ongkir terpenuhi"`), and a single Navy `"Bawa berpasangan"` CTA (`min-height: 44px` mobile) that adds both to cart in one action. Stacks vertically on `<= 767px`.
+- **Preorder & Restock Waitlist (`.pdp-waitlist`):**
+  - Rendered inside `.purchase-box` ONLY when `b.preorder || (format === "fisik" && b.stock === 0)` (so in-stock `.purchase-box` height and desktop `"Cek"` clearance above `"Chat CS"` stay completely unaffected!).
+  - Flat `#F3F6FA` surface (`border-top: 1px solid #D5DFEB`), concise heading `"Ingatkan saat tersedia"`, prefilled email `<Input>` if signed in (`1px solid #66788F`), Navy `"Daftar pengingat"` button (`min-height: 44px`), backed by `POST /api/books/waitlist` with explicit loading, `created`, `exists`, and error states (R-27).
+
+### Floating Support ("Chat CS") Overlap Prevention (R-03)
+- **Desktop (`> 767px`):** Tighten `.purchase-box` vertical spacing (`padding: 20px` and compact inner margins) so `.shipping-check` and its `"Cek"` button clear the bottom-right launcher at `1280x800`; reserve `padding-bottom: 96px` on `main#main > .wrap`. `.support-launcher` uses `#132B4C` fill, `border: 1px solid #5B78A0` (clean edge over `#0F2340` footer), `#FFFFFF` text, hover `#1D4273`, at `right: 16px; bottom: 16px`.
+- **Mobile (`<= 767px`):** Hide the floating `.support-widget` launcher on mobile viewports and keep `"Chat CS"` directly accessible inside the mobile `Menu` Sheet and footer `Layanan` links (`/kontak`), guaranteeing zero overlap with `"Lihat semua"` links, cards, or PDP controls.
+
+### Slide-Over Mini-Cart Drawer, Cart Fillers & Checkout / Order Feedback
+- **Slide-Over Mini-Cart Drawer (`.mini-cart-sheet`):**
+  - Triggered by the header Cart `<button type="button" aria-label="Keranjang">` (`44x44px`, keeping the exact single-row mobile header budget at `360px` to `390px`) on storefront routes; on `/keranjang` and `/checkout`, header Cart remains a direct `<Link href="/keranjang">` to avoid drawer-over-cart redundancy.
+  - Uses Radix `Sheet` (`side="right"`), width `min(420px, 100vw)`, `#FFFFFF` background, overlay shadow `0 24px 64px rgba(13, 27, 42, 0.24)`, `Escape`-closable, with sticky header, scrollable item body, and sticky footer with `padding-bottom: calc(16px + env(safe-area-inset-bottom))`.
+  - Contains: live `Rp250.000` free-shipping progress bar (`.free-ship-banner`), item list with 2:3 thumbnails, `+/-` qty stepper (`>= 44x44px` on mobile), `"Simpan ke wishlist"` & remove actions, active eligible voucher preview strip from `public.vouchers` (showing code and estimated `Hemat Rp...`), `tabular-nums` subtotal, primary Navy `"Lanjut checkout"` (`/checkout`), and outline `"Buka keranjang penuh"` (`/keranjang`). Empty state shows honest message + `"Lihat katalog"` link (R-27).
+- **Cart Page (`/keranjang`) Upgrades:**
+  - Add `"Simpan ke wishlist"` action alongside `"Hapus"` on each `.cart-row` (moves item cleanly to wishlist and removes from cart with toast feedback).
+  - When `t.physical && !shipGoal.qualified`, render `.cart-fillers` (`"Lengkapi untuk gratis ongkir"`) below the cart list using `suggestFreeShippingFillers(books, cart, shipGoal.remaining, 3)`: flat hairline-separated rows with 2:3 cover, title, author, `tabular-nums` price, and outline `"Tambah"` button (`1px solid #66788F`, `>= 44px` mobile).
+- **Checkout & Order Detail Clarity (`/checkout`, `/pesanan/[id]`):**
+  - Flatten nested borders; interactive method/courier/format cards use `1px solid var(--input)` (`#66788F`) and `2px solid #132B4C` + `#E8F0FA` when chosen. Zero hover `translateY` lift.
+  - Voucher chips in COD, Live Xendit, and Guest Simulation checkout display real computed savings (`Hemat Rp...`) when eligible, and preserve applied voucher state when toggling between COD and Live Xendit.
+  - On `/pesanan/[id]` (`OrderDetail`) for active Xendit `Menunggu pembayaran` orders with `o.paymentExpiresAt`: render a calm, non-pulsing `.payment-countdown` badge (`#E8F0FA` bg, `#132B4C` text `12.37:1`, `#66788F` border, `tabular-nums`, updated once per minute, MOTION 1) showing `"Sisa waktu bayar: ±XX menit"` (or semantic alert `.payment-countdown.expired` `#FEF2F2`/`#A61B1B`/`#B44141` once past deadline) paired with `"Periksa status pembayaran"`, clear 30-minute auto-expiry copy matching `202612240004`, and a `"Hubungi CS"` link.
+
+### Look Inside Modal
+- Overlay shadow uses `0 24px 64px rgba(13, 27, 42, 0.28)` on backdrop `rgba(13, 27, 42, 0.56)`.
+- Guard `.has-dropcap` so it activates only when paragraph 1 begins with a letter (not opening quotes). Style with crisp `Newsreader` metrics (`font-size: 2.8em; line-height: 0.85; margin: 2px 6px 0 0; padding: 0; font-weight: 600; color: var(--brand-navy)` in paper/sepia, `#8CC2FF` in night).
+- `.look-inside-chapter` uses crisp sentence-case bold (`13px`, no uppercase wide tracking, `#132B4C` in paper/sepia, `#8CC2FF` in night).
+- Tints:
+  - **Paper (default):** `#FFFFFF` body, `#F3F6FA` toolbar, `#0D1B2A` ink, `#465569` muted, `#66788F` chip border, active chip `#132B4C` + `#FFFFFF`.
+  - **Sepia (`.tint-sepia`):** `#F6EFE2` body, `#EAE0CC` toolbar, `#EFE5D3` footer, `#231D16` ink (14.59:1), `#594D3F` muted (7.18:1 / 6.27:1), `#132B4C` chapter/drop-cap (12.43:1), `#736554` chip border (4.94:1 / 4.31:1), active chip `#132B4C` + `#FFFFFF`.
+  - **Night (`.tint-night`):** `#121E30` body, `#0D1726` toolbar/footer, `#EBF0F7` ink (14.62:1), `#A9B9CE` muted (8.39:1 / 9.01:1), `#8CC2FF` chapter/drop-cap (8.99:1), `#1A2940` chip/button bg with `#758CA8` border (4.23:1), active chip `#8CC2FF` bg + `#0B1320` ink (9.99:1), `.icon-button` `#EBF0F7` (hover `#1A2940` + `#FFFFFF`, 14.63:1), `:focus-visible` `#8CC2FF` (8.99:1).
+
+### Digital Shelf (`/rak-digital`) & Reading Room (`/baca/[slug]`, R-25, R-32, R-34)
+- **Digital Shelf Progress (`/rak-digital`):**
+  - Both `.free-reader-banner` (*Pride and Prejudice*) and every owned e-book card in `.shelf-grid` display real reading progress backed by `state.progress`, `state.totalPages`, `state.bookmarks`, and `state.notes`: Shadcn `Progress` bar (`#E3ECF6` track / `#132B4C` fill), real percentage when `totalPages` is known (or `"Halaman X"` otherwise; zero fabricated percentages per R-17), bookmark + note count summary (`"3 bookmark · 2 catatan"`), and contextual CTA (`"Lanjutkan membaca (Hal. X)"` when `page > 0`, else `"Mulai membaca"`).
+- **Reading Room Controls (`/baca/[slug]`):**
+  - **Tabbed Sidebar (`role="tablist"`):** Three compact tabs (`Navigasi` | `Bookmark` | `Catatan`) keep the sidebar concise on desktop and stacked single-column on `<= 767px` (`>= 44px` tap targets).
+  - **Typography & Preferences:** Persist `{ size, theme, lineSpacing }` (`compact` `1.65`, `normal` `1.95`, `relaxed` `2.2`) in `localStorage` (`fritzoria-reader-prefs-v1`), applied via `--reader-lh-compact/normal/relaxed`.
+  - **Synced Reading Notes (`Catatan` tab):** Attach a margin note (optional quote snippet + body 1 to 600 chars) to current page and chapter, synced to Supabase `reader_states.notes` for signed-in users and `localStorage` for guests. Flat hairline-separated note list with page jump button, one-click `"Salin"` (citation format without em dash: `"{quote}" ({title}, {author}, Hal. {page})`), and `"Hapus"`.
+  - **Focus Mode (`.reader-focus`, shortcut `F`):** Toggled from `.reader-top` (`"Mode fokus"` / `"Keluar mode fokus"`, `>= 44px` mobile); hides sidebar and centers `.reading-page` at `max-width: 740px; margin-inline: auto;`.
+  - **Keyboard Shortcuts:** `ArrowLeft`/`ArrowRight` pages, `B` bookmark toggle, `F` focus mode (strictly ignored when focus is inside `input`, `textarea`, `select`, or `contentEditable`).
+- **Three Verified Reader Modes (applied across prose, controls, tabs, note cards, textareas, and select chevrons):**
+  - **Light (`.reader-light`):** `#F3F6FA` shell, `#FFFFFF` page, `#0D1B2A` ink (17.39:1), `#465569` muted (7.60:1), `#1E4E8C` links (hover `#132B4C`), `#66788F` control & tab borders (4.52:1 / 4.17:1), active tab/chip `#132B4C` + `#FFFFFF` (14.21:1), `<mark>` `#FDE68A` + `#0D1B2A` (13.97:1), dividers `#D5DFEB`.
+  - **Sepia (`.reader-paper`):** `#EDE4D3` shell, `#F6EFE2` page, `#231D16` ink (14.59:1; 15.61:1 on `#FBF7EF` controls), `#594D3F` muted & select chevrons (7.18:1 / 7.68:1), `#13345C` links (10.97:1, hover `#0D1B2A` 15.21:1), `#736554` control & tab borders (5.29:1 on `#FBF7EF`, 4.94:1 page, 4.47:1 shell), active tab/chip `#132B4C` + `#FFFFFF` (14.21:1), dividers `#D2C5AE`.
+  - **Dark (`.reader-dark`):** `#0B1320` shell, `#121E30` page, `#EBF0F7` ink (14.62:1), `#A9B9CE` muted & select chevrons (`opacity: 1`, 8.39:1 page / 7.33:1 input), `#8CC2FF` links (8.99:1), **`a:hover`, `.text-link:hover`, `.source-link:hover`: `#CBE4FF` (12.82:1 on `#121E30`, 14.25:1 on `#0B1320`)**, inputs/textareas/selects/tabs/outline buttons `#1A2940` bg / `#EBF0F7` ink (12.78:1) / `#758CA8` border (4.23:1 on `#1A2940`, 5.38:1 on `#0B1320`), active tab/chip & primary pager button `#8CC2FF` bg / `#0B1320` ink (9.99:1, hover `#A8D3FF` 11.90:1), `.icon-button:hover` `#1A2940` + `#FFFFFF` (14.63:1), `:focus-visible` `#8CC2FF` (7.86:1 to 9.99:1), `<mark>` `#FDE047` + `#0D1B2A` (13.19:1), dividers `#263852`.
+
+### Admin Studio, Charts, Metadata & Footer
+- **Admin Waitlist & Charts:** Admin Studio exposes a `"Daftar tunggu stok"` panel (matching the Newsletter table & CSV export pattern, using `loadBookWaitlist()` + `waitlistToCsv()`). `components/store/admin-charts.tsx` uses CSS tokens resolving to `#132B4C` bars (14.21:1), `#465569` axes (7.60:1), and `#D5DFEB` grid/tooltip borders.
+- **Public Book Projection Contract:** Storefront & admin client queries select `PUBLIC_BOOK_COLUMNS` (including stored generated `readable: boolean`, never `select("*")` and never `reader_path`).
+- **Metadata & Favicon:** `viewport.themeColor: "#0F2340"` in `app/layout.tsx`; `public/favicon.svg` mirrored to `#FFFFFF` frame, `#132B4C` cloth spine, `#1E4E8C` bookmark ribbon, and `#FFFFFF` italic `f.`.
+- **Footer:** `#0F2340` navy ground, preserved asymmetric 3-column layout (brand + Belanja + Layanan, R-05), `#FFFFFF` headings and brand mark reverse (`#FFFFFF` box / `#0F2340` `f.`), `#E8EEF5` links (13.47:1; hover `#FFFFFF` + underline), `#B6C7DC` secondary copy (9.13:1), hairline rule `rgba(255, 255, 255, 0.18)`, and `#93C5FD` focus-visible ring (8.72:1).
+
+## Canonical Phase 2 Shared Contracts (UI + Backend Alignment)
+- **CSS Custom Properties added:** `--reader-lh-compact: 1.65`, `--reader-lh-normal: 1.95`, `--reader-lh-relaxed: 2.2` (zero new color hues).
+- **Canonical Class & Storage Keys:** `.home-bulletin` (homepage editorial dispatch, never `.newsletter`), `.mini-cart-sheet`, `.pair-bundle-bar`, `.pdp-waitlist`, `.cart-fillers`, `.payment-countdown`, `.reader-focus`; localStorage keys `fritzoria-recent-searches` and `fritzoria-reader-prefs-v1`.
+- **Canonical TypeScript & API Contracts:**
+  - `lib/store/types.ts`: `ReaderNote`, `BookWaitlistEntry`, and `State` fields `notes: Record<string, ReaderNote[]>` and `totalPages: Record<string, number>`.
+  - `lib/store/logic.ts`: `estimateShippingZone(destination, orderSubtotal)` and `suggestFreeShippingFillers(books, cart, remaining, limit = 3)`.
+  - `lib/store/reading-meta.ts`: `filterCatalogByDuration(books, duration)` and `getCuratedBundleOffer(book, books)`.
+  - `lib/supabase/books.ts`: `PUBLIC_BOOK_COLUMNS` (incl. `readable`, excl. `reader_path`) + `fetchPublicBooks(client)` (with pre-migration `42703` fallback).
+  - `lib/supabase/store-features.ts`: `loadRemoteReaderStates()` returning `{ progress, bookmarks, notes, totalPages }`, `saveRemoteReaderState(slug, page, bookmarks, notes?, totalPages?)`, `loadBookWaitlist()`, and existing `subscribeRemoteNewsletter(email)`.
+  - `app/api/books/waitlist/route.ts`: rate-limited `POST { email, slug }` returning `201 { status: "created" }`, `200 { status: "exists" }`, `400`, `404`, `409` (in-stock non-preorder), or `429` (`Cache-Control: no-store`).

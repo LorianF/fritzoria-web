@@ -17,12 +17,100 @@ import type {
   OrderStatus,
   Voucher,
 } from "@/lib/store/types";
-import { fromDatabaseBook, type DatabaseBook } from "@/lib/supabase/books";
+import {
+  fromDatabaseBook,
+  isMissingColumnError,
+  LEGACY_PUBLIC_BOOK_COLUMNS,
+  PUBLIC_BOOK_COLUMNS,
+  type DatabaseBook,
+} from "@/lib/supabase/books";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const NO_STORE = { "Cache-Control": "no-store" };
+const MAX_BODY_BYTES = 16 * 1024;
+const SIMULATE_LIMIT = 30;
+const SIMULATE_WINDOW_SECONDS = 600;
+const localRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+class ServiceUnavailableError extends Error {}
+
+function extractClientKey(request: Request): string {
+  const raw =
+    request.headers.get("cf-connecting-ip") ||
+    request.headers.get("x-forwarded-for")?.split(",")[0] ||
+    request.headers.get("x-real-ip") ||
+    "anonymous";
+  const cleaned = raw.trim().slice(0, 100);
+  return cleaned || "anonymous";
+}
+
+async function enforceSimulateRateLimit(request: Request): Promise<Response | null> {
+  const clientKey = extractClientKey(request);
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  if (url && serviceKey) {
+    try {
+      const adminDb = createClient(url, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+        global: {
+          fetch: (input, init) =>
+            fetch(input, { ...init, signal: AbortSignal.timeout(5000) }),
+        },
+      });
+      const { data, error } = await adminDb.rpc("consume_server_rate_limit", {
+        p_scope: "checkout_simulate",
+        p_key: clientKey,
+        p_limit: SIMULATE_LIMIT,
+        p_window_seconds: SIMULATE_WINDOW_SECONDS,
+      });
+      if (error) {
+        return Response.json(
+          { error: "Pembatas keamanan simulasi sedang tidak tersedia." },
+          { status: 503, headers: NO_STORE },
+        );
+      }
+      if (!data) {
+        return Response.json(
+          { error: "Terlalu banyak percobaan simulasi. Tunggu sebentar lalu coba lagi." },
+          { status: 429, headers: NO_STORE },
+        );
+      }
+      return null;
+    } catch {
+      return Response.json(
+        { error: "Pembatas keamanan simulasi sedang tidak tersedia." },
+        { status: 503, headers: NO_STORE },
+      );
+    }
+  }
+
+  // Fallback in-memory window when service-role DB rate limiting is not configured.
+  const now = Date.now();
+  if (localRateBuckets.size > 1000) {
+    for (const [k, v] of localRateBuckets) {
+      if (v.resetAt <= now) localRateBuckets.delete(k);
+    }
+  }
+  const bucket = localRateBuckets.get(clientKey);
+  if (!bucket || bucket.resetAt <= now) {
+    localRateBuckets.set(clientKey, {
+      count: 1,
+      resetAt: now + SIMULATE_WINDOW_SECONDS * 1000,
+    });
+    return null;
+  }
+  if (bucket.count >= SIMULATE_LIMIT) {
+    return Response.json(
+      { error: "Terlalu banyak percobaan simulasi. Tunggu sebentar lalu coba lagi." },
+      { status: 429, headers: NO_STORE },
+    );
+  }
+  bucket.count += 1;
+  return null;
+}
 
 const DEFAULT_VOUCHERS: Voucher[] = [
   {
@@ -57,11 +145,22 @@ async function loadPublicBooksForCheckout(): Promise<Book[]> {
       const db = createClient(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await db
+      const primary = await db
         .from("books")
-        .select("*")
+        .select(PUBLIC_BOOK_COLUMNS)
         .eq("hidden", false)
         .abortSignal(AbortSignal.timeout(10000));
+      let data: unknown[] | null = primary.data as unknown[] | null;
+      let error: unknown = primary.error;
+      if (error && isMissingColumnError(error)) {
+        const fallback = await db
+          .from("books")
+          .select(`${LEGACY_PUBLIC_BOOK_COLUMNS},reader_path`)
+          .eq("hidden", false)
+          .abortSignal(AbortSignal.timeout(10000));
+        data = fallback.data as unknown[] | null;
+        error = fallback.error;
+      }
       if (!error && Array.isArray(data) && data.length > 0) {
         return mergeCuratedCatalog((data as DatabaseBook[]).map(fromDatabaseBook));
       }
@@ -79,33 +178,41 @@ async function resolveVoucher(code: string): Promise<Voucher | undefined> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (url && key) {
+    let data: Record<string, unknown> | null = null;
+    let error: unknown = null;
     try {
       const db = createClient(url, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
-      const { data, error } = await db
+      const res = await db
         .from("vouchers")
-        .select("*")
+        .select("id,code,percent,max_discount,min_subtotal,quota,used_count,active,description,expires_at")
         .eq("code", normalized)
         .abortSignal(AbortSignal.timeout(6000))
         .maybeSingle();
-      if (!error && data) {
-        return {
-          id: String(data.id),
-          code: String(data.code),
-          percent: Number(data.percent),
-          max: Number(data.max_discount),
-          min: Number(data.min_subtotal),
-          quota: data.quota ?? null,
-          usedCount: data.used_count ?? 0,
-          active: Boolean(data.active),
-          description: String(data.description || ""),
-          expiresAt: data.expires_at ?? null,
-        };
-      }
+      data = res.data as Record<string, unknown> | null;
+      error = res.error;
     } catch {
-      /* fallback to default vouchers */
+      throw new ServiceUnavailableError("Layanan voucher sedang tidak tersedia. Silakan coba lagi.");
     }
+    if (error) {
+      throw new ServiceUnavailableError("Layanan voucher sedang tidak tersedia. Silakan coba lagi.");
+    }
+    if (!data) {
+      return undefined;
+    }
+    return {
+      id: String(data.id),
+      code: String(data.code),
+      percent: Number(data.percent),
+      max: Number(data.max_discount),
+      min: Number(data.min_subtotal),
+      quota: (data.quota as number | null | undefined) ?? null,
+      usedCount: Number(data.used_count ?? 0),
+      active: Boolean(data.active),
+      description: String(data.description || ""),
+      expiresAt: (data.expires_at as string | null | undefined) ?? null,
+    };
   }
 
   return DEFAULT_VOUCHERS.find((v) => v.code === normalized);
@@ -116,9 +223,25 @@ function badRequest(message: string) {
 }
 
 export async function POST(request: Request) {
+  const limited = await enforceSimulateRateLimit(request);
+  if (limited) return limited;
+
+  let raw: string;
+  try {
+    raw = await request.text();
+  } catch {
+    return badRequest("Data JSON checkout tidak dapat dibaca.");
+  }
+  if (Buffer.byteLength(raw, "utf8") > MAX_BODY_BYTES) {
+    return Response.json(
+      { error: "Permintaan checkout terlalu besar." },
+      { status: 413, headers: NO_STORE },
+    );
+  }
+
   let body: Record<string, unknown>;
   try {
-    const parsed = await request.json();
+    const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return badRequest("Format data checkout tidak valid.");
     }
@@ -225,7 +348,14 @@ export async function POST(request: Request) {
     typeof body.voucherCode === "string" ? body.voucherCode.trim().toUpperCase() : "";
   let appliedVoucher: Voucher | undefined;
   if (voucherCode) {
-    appliedVoucher = await resolveVoucher(voucherCode);
+    try {
+      appliedVoucher = await resolveVoucher(voucherCode);
+    } catch (error) {
+      if (error instanceof ServiceUnavailableError) {
+        return Response.json({ error: error.message }, { status: 503, headers: NO_STORE });
+      }
+      throw error;
+    }
     if (!appliedVoucher || !isVoucherAvailable(appliedVoucher)) {
       return badRequest(`Kode voucher "${voucherCode}" tidak ditemukan atau tidak aktif.`);
     }

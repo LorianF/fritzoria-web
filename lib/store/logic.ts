@@ -47,6 +47,104 @@ export function cartError(lines:Line[],books:Book[]) {
 export const isPaid = (o:Order) => (o.method==='COD' ? ['Selesai','Retur diajukan'] : ['Diproses','Dikirim','Selesai','Retur diajukan']).includes(o.status);
 export function ratingFor(slug:string,reviews:{slug:string;rating:number;hidden?:boolean}[]){const rs=reviews.filter(r=>r.slug===slug&&!r.hidden);return {count:rs.length,rating:rs.length?rs.reduce((n,r)=>n+r.rating,0)/rs.length:0};}
 
+export type ShippingEstimate = {
+  zone: string;
+  regulerDays: string;
+  ekspresDays: string;
+  regulerCost: number;
+  ekspresCost: number;
+  freeShipping: boolean;
+  remainingForFree: number;
+};
+
+const SHIPPING_ZONES: {
+  zone: string;
+  regulerDays: string;
+  ekspresDays: string;
+  keywords: RegExp;
+  postalPrefixes: RegExp;
+}[] = [
+  {
+    zone: 'Jabodetabek',
+    regulerDays: '1-2 hari kerja',
+    ekspresDays: '1 hari kerja',
+    keywords: /\b(jakarta|jakpus|jaksel|jaktim|jakbar|jakut|bogor|depok|tangerang|tangsel|bekasi|serpong|bsd|cikarang|cibubur)\b/i,
+    postalPrefixes: /^1[0-7]\d{3}$/,
+  },
+  {
+    zone: 'Pulau Jawa',
+    regulerDays: '2-3 hari kerja',
+    ekspresDays: '1-2 hari kerja',
+    keywords: /\b(bandung|semarang|yogyakarta|jogja|yogya|surabaya|malang|solo|surakarta|cirebon|tasikmalaya|garut|sukabumi|serang|cilegon|banten|purwokerto|tegal|pekalongan|kediri|sidoarjo|gresik|jember|magelang|salatiga|jawa)\b/i,
+    postalPrefixes: /^[456]\d{4}$/,
+  },
+  {
+    zone: 'Sumatra, Bali & NTB',
+    regulerDays: '3-5 hari kerja',
+    ekspresDays: '2-3 hari kerja',
+    keywords: /\b(medan|padang|palembang|pekanbaru|lampung|bandar lampung|batam|aceh|banda aceh|bengkulu|jambi|pangkalpinang|bangka|belitung|riau|sumatra|sumatera|denpasar|badung|ubud|gianyar|bali|mataram|lombok|sumbawa|ntb)\b/i,
+    postalPrefixes: /^([23]\d{4}|8[0-4]\d{3})$/,
+  },
+  {
+    zone: 'Kalimantan & Sulawesi',
+    regulerDays: '4-6 hari kerja',
+    ekspresDays: '2-4 hari kerja',
+    keywords: /\b(balikpapan|samarinda|pontianak|banjarmasin|palangkaraya|tarakan|kalimantan|makassar|manado|palu|kendari|gorontalo|mamuju|sulawesi)\b/i,
+    postalPrefixes: /^(7\d{4}|9[0-6]\d{3})$/,
+  },
+  {
+    zone: 'Maluku, NTT & Papua',
+    regulerDays: '5-8 hari kerja',
+    ekspresDays: '3-5 hari kerja',
+    keywords: /\b(kupang|flores|labuan bajo|sumba|ntt|ambon|ternate|maluku|jayapura|sorong|manokwari|merauke|timika|papua)\b/i,
+    postalPrefixes: /^(8[5-7]\d{3}|9[7-9]\d{3})$/,
+  },
+];
+
+export function estimateShippingZone(destination: string, orderSubtotal: number): ShippingEstimate {
+  const cleaned = destination.trim();
+  const safeSubtotal = Math.max(0, Math.floor(Number.isFinite(orderSubtotal) ? orderSubtotal : 0));
+  const freeShipping = safeSubtotal >= 250000;
+  const remainingForFree = Math.max(0, 250000 - safeSubtotal);
+  const postalMatch = cleaned.match(/\b(\d{5})\b/)?.[1] || '';
+
+  const matched = SHIPPING_ZONES.find(
+    (z) =>
+      (postalMatch && z.postalPrefixes.test(postalMatch)) ||
+      (cleaned.length >= 2 && z.keywords.test(cleaned)),
+  );
+
+  return {
+    zone: matched?.zone || 'Seluruh Indonesia',
+    regulerDays: matched?.regulerDays || '2-5 hari kerja',
+    ekspresDays: matched?.ekspresDays || '1-3 hari kerja',
+    regulerCost: freeShipping ? 0 : 18000,
+    ekspresCost: freeShipping ? 0 : 30000,
+    freeShipping,
+    remainingForFree,
+  };
+}
+
+export function suggestFreeShippingFillers(books: Book[], cart: Line[], remaining: number, limit = 3): Book[] {
+  if (remaining <= 0 || limit <= 0) return [];
+  const inCart = new Set(cart.map((l) => l.slug));
+  const candidates = books.filter(
+    (b) => !b.hidden && !b.preorder && b.stock > 0 && b.price > 0 && !inCart.has(b.slug),
+  );
+  // Prefer single books that bridge the remaining gap closely, then high-value nearby picks.
+  return [...candidates]
+    .sort((a, b) => {
+      const aBridges = a.price >= remaining ? 1 : 0;
+      const bBridges = b.price >= remaining ? 1 : 0;
+      if (aBridges !== bBridges) return bBridges - aBridges;
+      const aDist = Math.abs(a.price - remaining);
+      const bDist = Math.abs(b.price - remaining);
+      if (aDist !== bDist) return aDist - bDist;
+      return a.price - b.price;
+    })
+    .slice(0, limit);
+}
+
 // Browser-local identifiers; does not require a secure context.
 export function uid(){return globalThis.crypto.randomUUID();}
 export function validISBN(value:string){if(/^\d{13}$/.test(value))return [...value].reduce((sum,c,i)=>sum+Number(c)*(i%2?3:1),0)%10===0;if(/^\d{9}[\dXx]$/.test(value))return [...value.toUpperCase()].reduce((sum,c,i)=>sum+(c==='X'?10:Number(c))*(10-i),0)%11===0;return false;}

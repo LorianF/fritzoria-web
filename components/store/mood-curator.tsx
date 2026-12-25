@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import type { Book, ReadingMoodId } from "@/lib/store/types";
 import {
   READING_MOODS,
@@ -42,20 +42,23 @@ export function MoodCurator({
   const fallbackPicks = recommendBooksByMood(books, mood, duration, 4);
   const picks = remoteBooks && remoteBooks.length > 0 ? remoteBooks : fallbackPicks;
   const activeMoodMeta = READING_MOODS.find((item) => item.id === mood);
+  const catalogParams = new URLSearchParams();
+  if (mood !== "all") catalogParams.set("mood", mood);
+  if (duration !== "all") catalogParams.set("durasi", duration);
+  const catalogHref = catalogParams.toString()
+    ? `/katalog?${catalogParams.toString()}`
+    : "/katalog";
 
   return (
     <section className="mood-curator" aria-labelledby="mood-curator-title">
       <div className="mood-curator-head">
         <div>
-          <p className="eyebrow">Kurasi Suasana Baca</p>
           <h2 id="mood-curator-title">Rekomendasi Mood Bacaan</h2>
         </div>
-        <Link
-          href={mood === "all" ? "/katalog" : `/katalog?mood=${mood}`}
-          className="text-link"
-        >
-          {mood === "all" ? "Lihat semua di katalog" : "Jelajahi mood ini di katalog"}{" "}
-          <ArrowRight size={15} aria-hidden="true" />
+        <Link href={catalogHref} className="text-link">
+          {mood === "all" && duration === "all"
+            ? "Lihat semua di katalog"
+            : "Jelajahi pilihan ini di katalog"}
         </Link>
       </div>
 
@@ -92,7 +95,7 @@ export function MoodCurator({
       <div className="mood-controls">
         <p className="mood-tagline">
           {activeMoodMeta
-            ? `${activeMoodMeta.tagline} — ${activeMoodMeta.description}`
+            ? `${activeMoodMeta.tagline}. ${activeMoodMeta.description}`
             : "Gabungan pilihan buku dari seluruh suasana baca di katalog Fritzoria."}
         </p>
         <div className="mood-durations" aria-label="Filter durasi baca">

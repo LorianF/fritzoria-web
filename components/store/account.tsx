@@ -15,7 +15,6 @@ import {
   Settings,
   LogOut,
   Plus,
-  ArrowRight,
   LayoutDashboard,
 } from "lucide-react";
 import {
@@ -295,7 +294,6 @@ export function Auth({ mode = "masuk", turnstileSiteKey }: { mode?: string; turn
   return (
     <div className="wrap auth-layout">
       <div className="auth-story">
-        <p className="eyebrow">SELAMAT DATANG DI FRITZORIA</p>
         <h1>
           Rak pribadi untuk
           <br />
@@ -408,7 +406,7 @@ export function Auth({ mode = "masuk", turnstileSiteKey }: { mode?: string; turn
             router.push("/katalog");
           }}
         >
-          Jelajahi tanpa akun <ArrowRight size={16} />
+          Jelajahi tanpa akun
         </Button>
         <p className="muted center">
           {register ? "Sudah punya akun?" : "Belum punya akun?"}{" "}
@@ -526,7 +524,6 @@ export function UpdatePassword() {
   return (
     <div className="wrap auth-layout">
       <div className="auth-story">
-        <p className="eyebrow">PEMULIHAN AKUN</p>
         <h1>Buat sandi baru yang aman.</h1>
         <p>Tautan pemulihan hanya dapat digunakan melalui email yang dikirim Supabase.</p>
         <BookOpen size={60} />
@@ -723,9 +720,7 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
                   </p>
                 )}
               </div>
-              <Go href="/katalog">
-                Cari bacaan berikutnya <ArrowRight size={16} />
-              </Go>
+              <Go href="/katalog">Cari bacaan berikutnya</Go>
               {isAdmin && (
                 <Go href="/admin" outline>
                   Buka Studio admin <LayoutDashboard size={16} />
@@ -896,7 +891,6 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
                         {new Date(n.date).toLocaleString("id-ID")} · {n.method}
                       </p>
                     </div>
-                    <ArrowRight size={16} />
                   </Link>
                 ))
               ) : (

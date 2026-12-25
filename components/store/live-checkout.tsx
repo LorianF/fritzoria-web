@@ -76,7 +76,7 @@ export function LiveCheckout({
   onBack,
 }: {
   initialVoucher?: string;
-  onBack: () => void;
+  onBack: (voucherCode?: string) => void;
 }) {
   const {
     state,
@@ -263,8 +263,7 @@ export function LiveCheckout({
       <div className="wrap checkout-page">
         <PageHead
           title="Lanjutkan pembayaran"
-          eyebrow={created.order.order_number}
-          description={`Xendit · ${created.order.payment_channel || channel} · Total ${money(created.order.total)}`}
+          description={`${created.order.order_number} · Xendit · ${created.order.payment_channel || channel} · Total ${money(created.order.total)}`}
         />
         <CheckoutProgress current={3} />
         <section className="panel">
@@ -288,7 +287,7 @@ export function LiveCheckout({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Bayar sekarang via Xendit ↗
+                  Bayar sekarang via Xendit
                 </a>
               </Button>
             )}
@@ -496,8 +495,7 @@ export function LiveCheckout({
         <aside className="panel order-summary checkout-order-summary">
           <div className="checkout-summary-head">
             <div>
-              <p className="eyebrow">Pembayaran Online</p>
-              <h2>Ringkasan</h2>
+              <h2>Ringkasan pembayaran</h2>
             </div>
             <span>{selectedMethod.label}</span>
           </div>
@@ -552,6 +550,10 @@ export function LiveCheckout({
               <div className="voucher-chips" aria-label="Pilih voucher cepat">
                 {availableVouchers.map((v) => {
                   const eligible = voucherUsable(v, total.subtotal);
+                  const saving = Math.min(
+                    v.max,
+                    Math.floor((total.subtotal * v.percent) / 100),
+                  );
                   return (
                     <button
                       type="button"
@@ -562,7 +564,9 @@ export function LiveCheckout({
                     >
                       <strong>{v.code}</strong>
                       <span>
-                        −{v.percent}%{eligible ? "" : ` (min ${money(v.min)})`}
+                        {eligible
+                          ? `Hemat ${money(saving)}`
+                          : `−${v.percent}% (min ${money(v.min)})`}
                       </span>
                     </button>
                   );
@@ -650,9 +654,9 @@ export function LiveCheckout({
             variant="outline"
             className="wide"
             disabled={busy}
-            onClick={onBack}
+            onClick={() => onBack(appliedCode)}
           >
-            <ArrowLeft size={16} /> Kembali ke opsi pembayaran
+            <ArrowLeft size={16} aria-hidden="true" /> Kembali ke opsi pembayaran
           </Button>
           <p className="checkout-assurance">
             <ShieldCheck size={15} /> Diproses aman melalui Xendit. Pesanan

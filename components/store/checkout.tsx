@@ -224,12 +224,11 @@ function GuestSimulationCheckout() {
   return (
     <div className="wrap checkout-page">
       <PageHead
-        title="Checkout"
-        eyebrow="Simulasi Checkout Lokal"
+        title="Simulasi Checkout Lokal"
         description="Selesaikan pesanan simulasi langsung di browser tanpa perlu masuk akun."
       />
       <p className="notice">
-        Anda sedang berbelanja sebagai tamu (<strong>Simulasi Lokal</strong> —
+        Anda sedang berbelanja sebagai tamu (<strong>Simulasi Lokal</strong>:
         tidak memotong stok server maupun rekening asli). Punya akun?{" "}
         <Link href="/masuk?next=/checkout" className="text-link">
           Masuk untuk checkout COD / Xendit asli
@@ -429,8 +428,7 @@ function GuestSimulationCheckout() {
         <aside className="panel order-summary checkout-order-summary">
           <div className="checkout-summary-head">
             <div>
-              <p className="eyebrow">Simulasi Pesanan</p>
-              <h2>Ringkasan</h2>
+              <h2>Ringkasan simulasi</h2>
             </div>
             <span>{state.cart.reduce((sum, line) => sum + line.qty, 0)} buku</span>
           </div>
@@ -480,6 +478,10 @@ function GuestSimulationCheckout() {
               <div className="voucher-chips" aria-label="Pilih voucher cepat">
                 {availableVouchers.map((v) => {
                   const eligible = voucherUsable(v, total.subtotal);
+                  const saving = Math.min(
+                    v.max,
+                    Math.floor((total.subtotal * v.percent) / 100),
+                  );
                   return (
                     <button
                       type="button"
@@ -490,8 +492,9 @@ function GuestSimulationCheckout() {
                     >
                       <strong>{v.code}</strong>
                       <span>
-                        −{v.percent}%
-                        {eligible ? "" : ` (min ${money(v.min)})`}
+                        {eligible
+                          ? `Hemat ${money(saving)}`
+                          : `−${v.percent}% (min ${money(v.min)})`}
                       </span>
                     </button>
                   );
@@ -671,7 +674,13 @@ export function Checkout({
     return (
       <LiveCheckout
         initialVoucher={appliedCode}
-        onBack={() => setMode("cod")}
+        onBack={(voucherCode) => {
+          if (typeof voucherCode === "string") {
+            setAppliedCode(voucherCode);
+            setVoucherInput(voucherCode);
+          }
+          setMode("cod");
+        }}
       />
     );
   }
@@ -832,8 +841,7 @@ export function Checkout({
       {(liveEnabled || testEnabled) && (
         <section className="checkout-methods" aria-labelledby="payment-method-title">
           <div className="checkout-methods-copy">
-            <p className="eyebrow">Pilih jalur pembayaran</p>
-            <h2 id="payment-method-title">Bagaimana Anda ingin melanjutkan?</h2>
+            <h2 id="payment-method-title">Pilih jalur pembayaran</h2>
             <p>
               {liveEnabled
                 ? "COD dibayar saat barang tiba. Pembayaran online Xendit mendukung QRIS, VA, dan e-wallet dengan biaya admin Rp0."
@@ -869,7 +877,7 @@ export function Checkout({
                   <strong>Pembayaran Online Xendit</strong>
                   <small>QRIS, 6 e-wallet & 7 VA · biaya admin Rp0</small>
                 </span>
-                <span className="small-tag">ONLINE</span>
+                <span className="small-tag">Online</span>
               </button>
             )}
             {testEnabled && (
@@ -886,7 +894,7 @@ export function Checkout({
                   <strong>Xendit Mode Tes</strong>
                   <small>13 VA & e-wallet · tanpa uang sungguhan</small>
                 </span>
-                <span className="test-flag">MODE TES</span>
+                <span className="test-flag">Mode Tes</span>
               </button>
             )}
           </div>
@@ -981,8 +989,7 @@ export function Checkout({
         <aside className="panel order-summary checkout-order-summary">
           <div className="checkout-summary-head">
             <div>
-              <p className="eyebrow">Pesanan Anda</p>
-              <h2>Ringkasan</h2>
+              <h2>Ringkasan pesanan</h2>
             </div>
             <span>{state.cart.reduce((sum, line) => sum + line.qty, 0)} buku</span>
           </div>
@@ -1031,6 +1038,10 @@ export function Checkout({
               <div className="voucher-chips" aria-label="Pilih voucher cepat">
                 {availableVouchers.map((v) => {
                   const eligible = voucherUsable(v, total.subtotal);
+                  const saving = Math.min(
+                    v.max,
+                    Math.floor((total.subtotal * v.percent) / 100),
+                  );
                   return (
                     <button
                       type="button"
@@ -1041,7 +1052,9 @@ export function Checkout({
                     >
                       <strong>{v.code}</strong>
                       <span>
-                        −{v.percent}%{eligible ? "" : ` (min ${money(v.min)})`}
+                        {eligible
+                          ? `Hemat ${money(saving)}`
+                          : `−${v.percent}% (min ${money(v.min)})`}
                       </span>
                     </button>
                   );

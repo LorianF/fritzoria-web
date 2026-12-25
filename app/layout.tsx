@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Newsreader, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { StoreProvider } from "@/components/store/provider";
@@ -19,6 +19,10 @@ const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   display: "swap",
 });
+
+export const viewport: Viewport = {
+  themeColor: "#0F2340",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://fritzoria-web.vercel.app"),

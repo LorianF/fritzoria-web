@@ -22,6 +22,15 @@ globalThis.fetch = async (input, init) => {
 
   if (u.pathname === '/auth/v1/user') {
     if (auth === 'Bearer other') return Response.json(otherUser);
+    if (auth === 'Bearer rate-limited') {
+      return Response.json({
+        id: '00000000-0000-4000-8000-000000000098',
+        aud: 'authenticated',
+        role: 'authenticated',
+        email: 'limited@example.test',
+        user_metadata: { name: 'Rate Limited Reader' },
+      });
+    }
     if (auth === 'Bearer customer' || auth === 'Bearer admin') return Response.json(user);
     return Response.json({ message: 'Invalid token' }, { status: 401 });
   }
@@ -31,7 +40,13 @@ globalThis.fetch = async (input, init) => {
     return Response.json({ role: id === user.id && auth === 'Bearer admin' ? 'admin' : 'customer' });
   }
 
-  if (u.pathname === '/rest/v1/rpc/consume_server_rate_limit') return Response.json(true);
+  if (u.pathname === '/rest/v1/rpc/consume_server_rate_limit') {
+    const body = JSON.parse(init?.body || '{}');
+    if (body.p_scope === 'ebook_reader_read' && body.p_key === '00000000-0000-4000-8000-000000000098') {
+      return Response.json(false);
+    }
+    return Response.json(true);
+  }
 
   if (u.pathname === '/rest/v1/books') {
     const slug = u.searchParams.get('slug')?.slice(3);
@@ -57,6 +72,12 @@ globalThis.fetch = async (input, init) => {
 
   if (u.pathname === '/rest/v1/rpc/reserve_xendit_order') {
     const p = JSON.parse(init.body);
+    if (p.p_note === 'trigger-domain-error') {
+      return Response.json({ code: 'P0001', message: 'Stok buku tidak cukup.' }, { status: 400 });
+    }
+    if (p.p_note === 'trigger-internal-error') {
+      return Response.json({ code: '42P01', message: 'relation private.internal_secret does not exist' }, { status: 500 });
+    }
     const existing = [...orders.values()].find((o) => o.checkout_key === p.p_key && o.user_id === p.p_user);
     if (existing) return Response.json({ created: false, order: existing });
     const row = {
@@ -100,7 +121,7 @@ globalThis.fetch = async (input, init) => {
     row.payment_session_id = p.p_session;
     row.payment_url = p.p_url;
     if (p.p_status === 'COMPLETED') {
-      row.status = 'Diproses';
+      row.status = row.stock_restored || row.status === 'Dibatalkan' ? 'Menunggu verifikasi' : 'Diproses';
       row.paid_at = new Date().toISOString();
     } else if (p.p_status === 'EXPIRED') {
       if (row.status === 'Menunggu pembayaran') row.status = 'Pembayaran gagal';
@@ -131,6 +152,48 @@ globalThis.fetch = async (input, init) => {
     const checkoutKey = u.searchParams.get('checkout_key')?.slice(3);
     const id = u.searchParams.get('id')?.slice(3);
     const orderNumber = u.searchParams.get('order_number')?.slice(3);
+    if (orderNumber === 'FR-CANCELED-RECON') {
+      const canceledId = '00000000-0000-4000-8000-000000000777';
+      const canceledSession = 'ps-livecanceled00000000000001';
+      if (!orders.has(canceledId)) {
+        orders.set(canceledId, {
+          id: canceledId,
+          order_number: 'FR-CANCELED-RECON',
+          user_id: user.id,
+          checkout_key: '00000000-0000-4000-8000-000000000778',
+          subtotal: 118000,
+          discount: 0,
+          shipping: 0,
+          total: 118000,
+          courier: 'Reguler',
+          payment_provider: 'xendit',
+          payment_channel: 'QRIS',
+          payment_method: 'Xendit · QRIS',
+          status: 'Dibatalkan',
+          stock_restored: true,
+          payment_session_id: canceledSession,
+          payment_url: `https://checkout.xendit.co/sessions/${canceledSession}`,
+          payment_expires_at: new Date(Date.now() + 1800000).toISOString(),
+          payment_setup_error: '',
+          paid_at: null,
+        });
+        sessions.set(canceledSession, {
+          payment_session_id: canceledSession,
+          payment_link_url: `https://checkout.xendit.co/sessions/${canceledSession}`,
+          amount: 118000,
+          currency: 'IDR',
+          allowed_payment_channels: ['QRIS'],
+          metadata: {
+            fritzoria_mode: 'live',
+            fritzoria_user_id: user.id,
+            fritzoria_order_id: canceledId,
+            fritzoria_order_number: 'FR-CANCELED-RECON',
+          },
+          status: 'COMPLETED',
+        });
+      }
+      return Response.json(orders.get(canceledId));
+    }
     const found = [...orders.values()].find(
       (o) =>
         (checkoutKey && o.checkout_key === checkoutKey) ||

@@ -1,4 +1,5 @@
-import type { Review, Voucher } from "../store/types";
+import type { BookWaitlistEntry, ReaderNote, Review, Voucher } from "../store/types";
+import { isMissingColumnError } from "./books";
 import { getSupabaseBrowserClient } from "./client";
 
 type VoucherRow = {
@@ -30,7 +31,49 @@ type ReaderStateRow = {
   book_slug: string;
   page: number;
   bookmarks: number[];
+  notes?: unknown;
+  total_pages?: number | null;
 };
+
+type BookWaitlistRow = {
+  id: string;
+  email: string;
+  book_slug: string;
+  created_at: string;
+};
+
+function sanitizeNoteText(text: string): string {
+  return text.trim().replace(/\s*\u2014\s*/g, ", ");
+}
+
+export function normalizeReaderNotes(raw: unknown): ReaderNote[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: ReaderNote[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const c = item as Record<string, unknown>;
+    const id = typeof c.id === "string" ? c.id.trim().slice(0, 80) : "";
+    const page = typeof c.page === "number" && Number.isInteger(c.page) && c.page >= 0 ? c.page : -1;
+    const chapter = typeof c.chapter === "string" ? sanitizeNoteText(c.chapter).slice(0, 200) : "";
+    const body = typeof c.body === "string" ? sanitizeNoteText(c.body).slice(0, 600) : "";
+    const quote = typeof c.quote === "string" ? sanitizeNoteText(c.quote).slice(0, 300) : "";
+    const createdAt =
+      typeof c.createdAt === "string" && c.createdAt.trim()
+        ? c.createdAt.trim()
+        : new Date().toISOString();
+    if (!id || page < 0 || !chapter || !body) continue;
+    valid.push({
+      id,
+      page,
+      chapter,
+      ...(quote ? { quote } : {}),
+      body,
+      createdAt,
+    });
+    if (valid.length >= 200) break;
+  }
+  return valid;
+}
 
 const mapVoucher = (row: VoucherRow): Voucher => ({
   id: row.id,
@@ -223,49 +266,82 @@ export async function moderateRemoteReview(
 export async function loadRemoteReaderStates(): Promise<{
   progress: Record<string, number>;
   bookmarks: Record<string, number[]>;
+  notes: Record<string, ReaderNote[]>;
+  totalPages: Record<string, number>;
 } | null> {
   const db = getSupabaseBrowserClient();
   const {
     data: { user },
   } = await db.auth.getUser();
   if (!user?.email) return null;
-  const { data, error } = await db
+  const primary = await db
     .from("reader_states")
-    .select("book_slug,page,bookmarks")
+    .select("book_slug,page,bookmarks,notes,total_pages")
     .eq("user_id", user.id);
+  let data: unknown[] | null = primary.data as unknown[] | null;
+  let error: unknown = primary.error;
+  if (error && isMissingColumnError(error)) {
+    const fallback = await db
+      .from("reader_states")
+      .select("book_slug,page,bookmarks")
+      .eq("user_id", user.id);
+    data = fallback.data as unknown[] | null;
+    error = fallback.error;
+  }
   if (error || !Array.isArray(data)) return null;
   const progress: Record<string, number> = {};
   const bookmarks: Record<string, number[]> = {};
+  const notes: Record<string, ReaderNote[]> = {};
+  const totalPages: Record<string, number> = {};
   for (const row of data as ReaderStateRow[]) {
     const key = `${user.email}:${row.book_slug}`;
     progress[key] = row.page;
     bookmarks[key] = Array.isArray(row.bookmarks) ? row.bookmarks : [];
+    const cleanedNotes = normalizeReaderNotes(row.notes);
+    if (cleanedNotes.length > 0) notes[key] = cleanedNotes;
+    if (typeof row.total_pages === "number" && row.total_pages >= 1) {
+      totalPages[key] = row.total_pages;
+    }
   }
-  return { progress, bookmarks };
+  return { progress, bookmarks, notes, totalPages };
 }
 
 export async function saveRemoteReaderState(
   slug: string,
   page: number,
   bookmarks: number[],
+  notes?: ReaderNote[],
+  totalPages?: number,
 ): Promise<void> {
   const db = getSupabaseBrowserClient();
   const {
     data: { user },
   } = await db.auth.getUser();
   if (!user) return;
-  const { error } = await db.from("reader_states").upsert(
-    {
-      user_id: user.id,
-      book_slug: slug,
-      page: Math.max(0, Math.floor(page)),
-      bookmarks: [...new Set(bookmarks.filter((n) => Number.isInteger(n) && n >= 0))].sort(
-        (a, b) => a - b,
-      ),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id,book_slug" },
-  );
+  const basePayload = {
+    user_id: user.id,
+    book_slug: slug,
+    page: Math.max(0, Math.floor(page)),
+    bookmarks: [...new Set(bookmarks.filter((n) => Number.isInteger(n) && n >= 0))].sort(
+      (a, b) => a - b,
+    ),
+    updated_at: new Date().toISOString(),
+  };
+  const extendedPayload: Record<string, unknown> = { ...basePayload };
+  if (notes !== undefined) {
+    extendedPayload.notes = normalizeReaderNotes(notes);
+  }
+  if (typeof totalPages === "number" && Number.isInteger(totalPages) && totalPages >= 1) {
+    extendedPayload.total_pages = Math.min(100000, totalPages);
+  }
+  let { error } = await db
+    .from("reader_states")
+    .upsert(extendedPayload, { onConflict: "user_id,book_slug" });
+  if (error && isMissingColumnError(error)) {
+    ({ error } = await db
+      .from("reader_states")
+      .upsert(basePayload, { onConflict: "user_id,book_slug" }));
+  }
   if (error) throw new Error(error.message || "Progres membaca gagal disinkronkan.");
 }
 
@@ -291,4 +367,22 @@ export async function loadNewsletterSubscribers(): Promise<NewsletterSubscriber[
     .limit(500);
   if (error) throw new Error(error.message || "Daftar pelanggan newsletter tidak dapat dimuat.");
   return (data || []) as NewsletterSubscriber[];
+}
+
+export async function loadBookWaitlist(): Promise<BookWaitlistEntry[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("book_waitlist")
+    .select("id,email,book_slug,created_at")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    if (error.code === "42P01" || error.code === "PGRST205") return [];
+    throw new Error(error.message || "Daftar tunggu stok tidak dapat dimuat.");
+  }
+  return ((data || []) as BookWaitlistRow[]).map((row) => ({
+    id: row.id,
+    email: row.email,
+    bookSlug: row.book_slug,
+    createdAt: row.created_at,
+  }));
 }

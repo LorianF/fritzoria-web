@@ -51,6 +51,9 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       '202612240001_store_features.sql',
       '202612240002_xendit_live_payments.sql',
       '202612240003_book_editorial_metadata.sql',
+      '202612240004_xendit_live_consistency.sql',
+      '202612250001_phase2_store_upgrades.sql',
+      '202612250001_phase2_store_upgrades.sql',
     ]) {
       await db.exec(await loadMigration(file));
     }
@@ -198,6 +201,24 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       ])).rows[0].r;
       assert.equal(latePaid.status, 'Menunggu verifikasi');
 
+      // Duplicate COMPLETED on Menunggu verifikasi is sticky and does not duplicate history
+      const dupLate = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res2.order.id, buyer, session2, 'COMPLETED', 'https://checkout.xendit.co/sessions/live2', null,
+      ])).rows[0].r;
+      assert.equal(dupLate.status, 'Menunggu verifikasi');
+      assert.equal(
+        (await db.query("select count(*)::int as n from public.order_status_history where order_id=$1 and status='Menunggu verifikasi'", [res2.order.id])).rows[0].n,
+        1,
+      );
+
+      // Admin approving Menunggu verifikasi -> Diproses re-deducts stock and resets stock_restored
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      await db.query("select public.transition_order($1,'Menunggu verifikasi','Diproses')", [res2.order.order_number]);
+      await db.exec('reset role; set role service_role');
+      assert.equal((await db.query("select stock from public.books where slug='buku-fisik'")).rows[0].stock, 1);
+      assert.equal((await db.query('select stock_restored from public.orders where id=$1', [res2.order.id])).rows[0].stock_restored, false);
+
       // Readable e-book live order: 0 shipping, completes directly to Selesai
       const liveKey3 = '00000000-0000-4000-8000-000000000203';
       const res3 = (await db.query(
@@ -206,10 +227,33 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       )).rows[0].r;
       assert.equal(res3.order.shipping, 0);
       assert.equal(res3.order.total, 50000);
+      // Buyer self-cancel is blocked on active Xendit orders
+      await db.exec('reset role; set role authenticated');
+      await asUser(buyer);
+      await assert.rejects(
+        db.query("select public.transition_order($1,'Menunggu pembayaran','Dibatalkan')", [res3.order.order_number]),
+        /tidak dapat dibatalkan sendiri/,
+      );
+      await db.exec('reset role; set role service_role');
       const digitalDone = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
         res3.order.id, buyer, 'ps-live3234567890123456789012', 'COMPLETED', 'https://checkout.xendit.co/sessions/live3', null,
       ])).rows[0].r;
       assert.equal(digitalDone.status, 'Selesai');
+
+      // Digital order with restored stock/voucher never jumps straight to Selesai on late COMPLETED
+      const liveKey4 = '00000000-0000-4000-8000-000000000204';
+      const res4 = (await db.query(
+        'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+        [liveKey4, buyer, null, JSON.stringify([{ slug: 'buku-digital', format: 'ebook', qty: 1 }]), 'Reguler', 'QRIS', '', 50000, null],
+      )).rows[0].r;
+      const session4 = 'ps-live4234567890123456789012';
+      await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6)', [
+        res4.order.id, buyer, session4, 'EXPIRED', 'https://checkout.xendit.co/sessions/live4', null,
+      ]);
+      const lateDigital = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+        res4.order.id, buyer, session4, 'COMPLETED', 'https://checkout.xendit.co/sessions/live4', null,
+      ])).rows[0].r;
+      assert.equal(lateDigital.status, 'Menunggu verifikasi');
     });
 
     await t.test('verified reviews RLS, reader_states isolation, store_settings & newsletter privacy', async () => {
@@ -287,6 +331,99 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
         db.query("update public.books set moods = array['mood-palsu']::text[] where slug = 'buku-fisik'"),
         /books_moods_valid/,
       );
+    });
+
+    await t.test('Phase 2 migration enforces books.readable projection, reader_path lockdown, em-dash backfill, reader notes, and book_waitlist RLS', async () => {
+      // 1. Re-running migration backfills legacy em dashes in first_page_excerpt
+      await db.exec('reset role');
+      await db.exec(await loadMigration('202612250001_phase2_store_upgrades.sql'));
+      const cleanedExcerpt = (await db.query("select first_page_excerpt from public.books where slug = 'buku-fisik'")).rows[0].first_page_excerpt;
+      assert.equal(cleanedExcerpt.chapterLabel, 'Bab 1: Pembuka');
+
+      // 2. Column-level SELECT lockdown: anon and authenticated cannot read reader_path, but read readable
+      await db.exec('set role anon');
+      await assert.rejects(
+        db.query("select reader_path from public.books where slug = 'buku-digital'"),
+        /permission denied/,
+      );
+      const anonRow = (await db.query("select slug, readable from public.books where slug in ('buku-fisik', 'buku-digital') order by slug")).rows;
+      assert.deepEqual(anonRow, [
+        { slug: 'buku-digital', readable: true },
+        { slug: 'buku-fisik', readable: false },
+      ]);
+
+      await db.exec('reset role; set role authenticated');
+      await asUser(admin);
+      await assert.rejects(
+        db.query("select reader_path from public.books where slug = 'buku-digital'"),
+        /permission denied/,
+      );
+      // Admin can still write reader_path and receive computed readable = true in RETURNING
+      const updated = (await db.query(
+        "update public.books set reader_path = 'buku-fisik/naskah.txt' where slug = 'buku-fisik' returning slug, readable",
+      )).rows[0];
+      assert.deepEqual(updated, { slug: 'buku-fisik', readable: true });
+      await db.query("update public.books set reader_path = null where slug = 'buku-fisik'");
+
+      await db.exec('reset role; set role service_role');
+      assert.equal(
+        (await db.query("select reader_path from public.books where slug = 'buku-digital'")).rows[0].reader_path,
+        'buku-digital/naskah.txt',
+      );
+
+      // 3. reader_states supports validated notes jsonb and total_pages with per-user RLS
+      await db.exec('reset role; set role authenticated');
+      await asUser(buyer);
+      const validNotes = [
+        {
+          id: 'note-1',
+          page: 12,
+          chapter: 'Bab 3',
+          quote: 'Kutipan penting.',
+          body: 'Catatan pembaca untuk halaman 12.',
+          createdAt: '2026-12-25T00:00:00Z',
+        },
+      ];
+      await db.query(
+        "update public.reader_states set notes = $1::jsonb, total_pages = 321 where user_id = $2 and book_slug = 'pride-and-prejudice'",
+        [JSON.stringify(validNotes), buyer],
+      );
+      const savedState = (await db.query("select notes, total_pages from public.reader_states where book_slug = 'pride-and-prejudice'")).rows[0];
+      assert.equal(savedState.total_pages, 321);
+      assert.equal(savedState.notes.length, 1);
+      assert.equal(savedState.notes[0].body, 'Catatan pembaca untuk halaman 12.');
+
+      await assert.rejects(
+        db.query(
+          "update public.reader_states set notes = $1::jsonb where user_id = $2 and book_slug = 'pride-and-prejudice'",
+          [JSON.stringify([{ id: 'bad', page: -1, chapter: '', body: '' }]), buyer],
+        ),
+        /Format catatan baca tidak valid/,
+      );
+      await assert.rejects(
+        db.query("update public.reader_states set total_pages = 0 where user_id = $1 and book_slug = 'pride-and-prejudice'", [buyer]),
+        /reader_states_total_pages_valid/,
+      );
+
+      // 4. book_waitlist: service_role inserts + unique email/slug; anon/customer blocked; admin reads/deletes
+      await db.exec('reset role; set role anon');
+      await assert.rejects(
+        db.query("insert into public.book_waitlist(email, book_slug) values ('tamu@example.test', 'buku-fisik')"),
+        /permission denied/,
+      );
+      await db.exec('reset role; set role service_role');
+      await db.query("insert into public.book_waitlist(email, book_slug) values ('tamu@example.test', 'buku-fisik')");
+      await assert.rejects(
+        db.query("insert into public.book_waitlist(email, book_slug) values ('tamu@example.test', 'buku-fisik')"),
+        /duplicate key/,
+      );
+      await db.exec('reset role; set role authenticated');
+      await asUser(buyer);
+      assert.equal((await db.query('select * from public.book_waitlist')).rows.length, 0);
+      await asUser(admin);
+      assert.equal((await db.query('select * from public.book_waitlist')).rows.length, 1);
+      await db.query("delete from public.book_waitlist where email = 'tamu@example.test'");
+      assert.equal((await db.query('select * from public.book_waitlist')).rows.length, 0);
     });
   } finally {
     await db.close();

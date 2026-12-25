@@ -10,6 +10,22 @@ export type BookExcerpt = {
   pages: string[];
 };
 
+export type ReaderNote = {
+  id: string;
+  page: number;
+  chapter: string;
+  quote?: string;
+  body: string;
+  createdAt: string;
+};
+
+export type BookWaitlistEntry = {
+  id: string;
+  email: string;
+  bookSlug: string;
+  createdAt: string;
+};
+
 export type Book = {
   id?: string;
   slug: string;
@@ -117,5 +133,7 @@ export type State = {
   seen: string[];
   progress: Record<string, number>;
   bookmarks: Record<string, number[]>;
+  notes: Record<string, ReaderNote[]>;
+  totalPages: Record<string, number>;
   subscribed: string[];
 };

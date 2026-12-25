@@ -14,6 +14,10 @@ test('HTTP checkout sandbox: guards, server quote, one session per retry and ver
  const post=(value=body,token='admin',origin=base)=>fetch(base+'/api/payments/test-orders',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(value)});
  assert.equal((await post(body,null)).status,401);
  assert.equal((await post(body,'admin','https://evil.test')).status,403);
+ assert.equal((await post(body,'admin','not-a-url')).status,403);
+ assert.equal((await post(body,'admin','javascript://127.0.0.1:5177')).status,403);
+ assert.equal((await post(body,'rate-limited')).status,429);
+ assert.equal((await post({...body,courier:'Kilat'})).status,400);
  assert.equal((await post({...body,channel:'QRIS'})).status,400);
  assert.equal((await post({...body,expectedTotal:1})).status,409);
  const first=await post(body,'customer');assert.equal(first.status,201,await first.clone().text());

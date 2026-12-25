@@ -140,7 +140,7 @@ async function assertEditorialDesign(page, url) {
         document.body.innerText,
       );
 
-    const navyBleed = [
+    const legacyPaletteBleed = [
       ...document.querySelectorAll(
         "body, header, main, .panel, .book-card, .mood-curator, .spotlight-spread, .purchase-box, .order-summary",
       ),
@@ -148,9 +148,9 @@ async function assertEditorialDesign(page, url) {
       .filter((el) => {
         const s = getComputedStyle(el);
         return (
-          s.backgroundColor === "rgb(16, 42, 67)" ||
-          s.backgroundColor === "rgb(18, 43, 67)" ||
-          s.color === "rgb(16, 42, 67)"
+          s.backgroundColor === "rgb(27, 67, 50)" ||
+          s.backgroundColor === "rgb(251, 248, 243)" ||
+          s.color === "rgb(27, 67, 50)"
         );
       })
       .map((el) => el.className || el.tagName);
@@ -230,7 +230,7 @@ async function assertEditorialDesign(page, url) {
       bookTitleFonts,
       uiFont,
       slopTextMatch,
-      navyBleed,
+      legacyPaletteBleed,
       gradientViolations,
       glassViolations,
       infiniteAnimations,
@@ -240,7 +240,7 @@ async function assertEditorialDesign(page, url) {
     };
   });
 
-  assert.equal(audit.bg, "rgb(251, 248, 243)", `Expected warm #FBF8F3 on ${url}`);
+  assert.equal(audit.bg, "rgb(255, 255, 255)", `Expected gallery white #FFFFFF on ${url}`);
   assert.match(
     audit.headingFont,
     /(newsreader|georgia|cambria|serif)/i,
@@ -261,7 +261,7 @@ async function assertEditorialDesign(page, url) {
     );
   }
   assert.equal(audit.slopTextMatch, false, `Found slop text on ${url}`);
-  assert.deepEqual(audit.navyBleed, [], `Found legacy navy bleed on ${url}`);
+  assert.deepEqual(audit.legacyPaletteBleed, [], `Found legacy forest/cream bleed on ${url}`);
   assert.deepEqual(audit.gradientViolations, [], `Found gradient slop on ${url}`);
   assert.deepEqual(audit.glassViolations, [], `Found glassmorphism on ${url}`);
   assert.deepEqual(audit.infiniteAnimations, [], `Found infinite pulse/shimmer on ${url}`);
@@ -347,21 +347,24 @@ test("end-to-end guest journey: mood curator, search, filters, look inside, wish
   await page.locator(".mood-grid .reading-badge-compact").first().waitFor();
 
   await page.keyboard.press("/");
-  const searchInput = page.getByRole("textbox", { name: /Cari judul/i });
+  const searchInput = page.getByRole("combobox", { name: /Cari judul/i });
   await searchInput.fill("Laut Bercerita");
-  await page.locator(".search-results a").first().waitFor();
+  await page.getByRole("listbox").getByRole("option").first().waitFor();
 
-  // 2. Catalog filters: mood, genre (kategori), author (penulis)
-  await page.goto(`${base}/katalog?mood=malam-hujan`);
-  await page.locator(".active-filters .filter-chip").first().waitFor();
+  // Homepage Editorial Bulletin band uses .home-bulletin (never .newsletter)
+  await page.locator(".home-bulletin").waitFor();
 
-  await page.getByRole("combobox", { name: "Kategori" }).click();
+  // 2. Catalog filters: mood, duration (durasi), genre (kategori), author (penulis)
+  await page.goto(`${base}/katalog?mood=malam-hujan&durasi=deep`);
+  await page.locator(".active-filters .filter-chip").nth(1).waitFor();
+
+  await page.getByRole("combobox", { name: "Kategori", exact: true }).click();
   await page.getByRole("option", { name: "Novel Indonesia", exact: true }).click();
   await page.waitForFunction(() =>
     window.location.search.includes("kategori=Novel"),
   );
 
-  await page.getByRole("combobox", { name: "Penulis" }).click();
+  await page.getByRole("combobox", { name: "Penulis", exact: true }).click();
   await page.getByRole("option", { name: "Leila S. Chudori", exact: true }).click();
   await page.waitForFunction(() =>
     window.location.search.includes("penulis=Leila"),
@@ -416,6 +419,14 @@ test("end-to-end guest journey: mood curator, search, filters, look inside, wish
     .getByRole("button", { name: "Tambah ke keranjang", exact: true })
     .first()
     .click();
+
+  // Verify Slide-Over Mini-Cart Drawer opens from header Cart button and closes with Escape
+  await page.locator(".site-header").getByRole("button", { name: /Keranjang/i }).click();
+  const cartDrawer = page.locator(".mini-cart-sheet");
+  await cartDrawer.waitFor();
+  await cartDrawer.getByText(/Laut Bercerita/i).first().waitFor();
+  await page.keyboard.press("Escape");
+  await cartDrawer.waitFor({ state: "hidden" });
 
   // 4. Cart: qty + / - and free-shipping progress bar, ending with qty 2 (Rp184.000 >= Rp150.000)
   await page.goto(`${base}/keranjang`);

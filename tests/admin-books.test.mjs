@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fromDatabaseBook, validateBook } from '../lib/supabase/books.ts';
+import { fromDatabaseBook, PUBLIC_BOOK_COLUMNS, validateBook } from '../lib/supabase/books.ts';
 
 const row = {
   slug: 'buku-uji', title: 'Buku uji', author: 'Penulis', category: 'Fiksi', language: 'Indonesia',
@@ -15,6 +15,12 @@ test('database mapping preserves zero ebook price, zero stock and archived statu
   assert.equal(book.stock, 0);
   assert.equal(book.hidden, true);
   assert.equal(book.readable, false);
+  assert.equal('readerPath' in book, false);
+  assert.equal(PUBLIC_BOOK_COLUMNS.includes('reader_path'), false);
+  const readableBook = fromDatabaseBook({ ...row, reader_path: 'buku-uji/private-naskah.txt' });
+  assert.equal(readableBook.readable, true);
+  assert.equal(readableBook.readerPath, undefined);
+  assert.equal('readerPath' in readableBook, false);
   assert.equal(fromDatabaseBook({ ...row, ebook_price: null }).ebookPrice, undefined);
   assert.doesNotThrow(() => validateBook(book));
 });
@@ -37,12 +43,13 @@ test('database mapping preserves moods and first_page_excerpt from Supabase rows
     ...row,
     moods: ['reflektif', 'malam-hujan', 'invalid-ignored'],
     first_page_excerpt: {
-      chapterLabel: 'Bab 1',
-      pages: ['Halaman pembuka buku uji untuk verifikasi database.'],
+      chapterLabel: 'Bab 1 \u2014 Pembuka',
+      pages: ['Halaman pembuka \u2014 buku uji untuk verifikasi database.'],
     },
   });
   assert.deepEqual(enriched.moods, ['reflektif', 'malam-hujan']);
-  assert.equal(enriched.firstPageExcerpt?.chapterLabel, 'Bab 1');
+  assert.equal(enriched.firstPageExcerpt?.chapterLabel, 'Bab 1: Pembuka');
+  assert.equal(enriched.firstPageExcerpt?.pages[0], 'Halaman pembuka, buku uji untuk verifikasi database.');
   assert.equal(enriched.firstPageExcerpt?.pages.length, 1);
   assert.doesNotThrow(() => validateBook(enriched));
   assert.throws(() => validateBook({ ...enriched, moods: ['unknown-mood'] }));

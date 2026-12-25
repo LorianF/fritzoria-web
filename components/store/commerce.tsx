@@ -2,7 +2,6 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowRight,
   MapPin,
   Minus,
   Plus,
@@ -15,6 +14,8 @@ import {
   Copy,
   RotateCcw,
   Check,
+  Clock3,
+  Heart,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
@@ -39,7 +40,13 @@ import {
 } from "./shared";
 import { Confirm } from "./account";
 import { CodOrder } from "./cod-order";
-import { money, unit, totals, cartError } from "@/lib/store/logic";
+import {
+  money,
+  unit,
+  totals,
+  cartError,
+  suggestFreeShippingFillers,
+} from "@/lib/store/logic";
 import { freeShippingProgress } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -119,8 +126,36 @@ function Sum({
   );
 }
 
+function PaymentCountdown({ expiresAt }: { expiresAt: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const target = Date.parse(expiresAt);
+  if (Number.isNaN(target)) return null;
+  const remainingMinutes = Math.ceil((target - now) / 60000);
+  if (remainingMinutes <= 0) {
+    return (
+      <p className="payment-countdown expired" role="status">
+        <Clock3 size={14} aria-hidden="true" />
+        <span>
+          Batas waktu pembayaran berakhir. Periksa status pembayaran untuk
+          memperbarui pesanan.
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className="payment-countdown" role="status">
+      <Clock3 size={14} aria-hidden="true" />
+      <span>Sisa waktu bayar: ±{remainingMinutes} menit</span>
+    </p>
+  );
+}
+
 export function Cart() {
-  const { state, books, update, booksReady, booksError, refreshBooks } =
+  const { state, books, update, add, wish, booksReady, booksError, refreshBooks } =
     useStore();
   if (!booksReady) return <LoadingState title="Memuat keranjang" rows={2} />;
   if (booksError)
@@ -134,6 +169,10 @@ export function Cart() {
   const t = totals(state.cart, books, undefined, "Reguler");
   const error = cartError(state.cart, books);
   const shipGoal = freeShippingProgress(t.subtotal - t.discount);
+  const fillers =
+    t.physical && !shipGoal.qualified
+      ? suggestFreeShippingFillers(books, state.cart, shipGoal.remaining, 3)
+      : [];
   if (!state.cart.length)
     return (
       <div className="wrap">
@@ -150,7 +189,6 @@ export function Cart() {
       <Crumbs items={[["Keranjang", ""]]} />
       <PageHead
         title="Keranjang belanja"
-        eyebrow="LANGKAH PERTAMA"
         description={`${state.cart.reduce((n, l) => n + l.qty, 0)} buku pilihanmu`}
       />
       <div className="checkout-layout">
@@ -177,6 +215,7 @@ export function Cart() {
                       {l.format === "fisik" && (
                         <div className="quantity">
                           <button
+                            type="button"
                             aria-label={`Kurangi ${b?.title}`}
                             disabled={l.qty <= 1}
                             onClick={() =>
@@ -190,10 +229,11 @@ export function Cart() {
                               }))
                             }
                           >
-                            <Minus size={14} />
+                            <Minus size={14} aria-hidden="true" />
                           </button>
                           <span>{l.qty}</span>
                           <button
+                            type="button"
                             aria-label={`Tambah ${b?.title}`}
                             disabled={!b || l.qty >= b.stock}
                             onClick={() =>
@@ -210,11 +250,32 @@ export function Cart() {
                               }))
                             }
                           >
-                            <Plus size={14} />
+                            <Plus size={14} aria-hidden="true" />
                           </button>
                         </div>
                       )}
                       <button
+                        type="button"
+                        className="text-link"
+                        onClick={() => {
+                          if (!state.wish.includes(l.slug)) {
+                            wish(l.slug);
+                          } else {
+                            toast.success(`${b?.title || "Buku"} sudah ada di wishlist.`);
+                          }
+                          update((s) => ({
+                            ...s,
+                            cart: s.cart.filter(
+                              (x) =>
+                                !(x.slug === l.slug && x.format === l.format),
+                            ),
+                          }));
+                        }}
+                      >
+                        <Heart size={15} aria-hidden="true" /> Simpan ke wishlist
+                      </button>
+                      <button
+                        type="button"
                         className="text-link"
                         onClick={() =>
                           update((s) => ({
@@ -226,7 +287,7 @@ export function Cart() {
                           }))
                         }
                       >
-                        <Trash2 size={15} /> Hapus
+                        <Trash2 size={15} aria-hidden="true" /> Hapus
                       </button>
                     </div>
                   </div>
@@ -240,8 +301,44 @@ export function Cart() {
               {error}
             </p>
           )}
+          {fillers.length > 0 && (
+            <section
+              className="cart-fillers"
+              aria-label="Lengkapi untuk gratis ongkir"
+            >
+              <h2>Lengkapi untuk gratis ongkir</h2>
+              <p>
+                Tambah {money(shipGoal.remaining)} lagi untuk mencapai batas
+                gratis ongkir Rp250.000.
+              </p>
+              <div className="cart-filler-list">
+                {fillers.map((item) => (
+                  <div className="cart-filler-row" key={item.slug}>
+                    <Link href={`/buku/${item.slug}`}>
+                      <Cover book={item} />
+                    </Link>
+                    <div className="cart-filler-info">
+                      <Link href={`/buku/${item.slug}`}>{item.title}</Link>
+                      <small>{item.author}</small>
+                    </div>
+                    <div className="cart-filler-action">
+                      <strong>{money(item.price)}</strong>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => add(item.slug, "fisik", 1)}
+                      >
+                        Tambah
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
           <Link href="/katalog" className="text-link">
-            <ArrowLeft size={16} /> Lanjut belanja
+            <ArrowLeft size={16} aria-hidden="true" /> Lanjut belanja
           </Link>
         </div>
         <aside className="panel order-summary">
@@ -275,7 +372,7 @@ export function Cart() {
             </Button>
           ) : (
             <Go className="wide" href="/checkout">
-              Lanjut checkout <ArrowRight size={16} />
+              Lanjut checkout
             </Go>
           )}
           <p className="notice">
@@ -335,7 +432,11 @@ export function Orders() {
       />
       <PageHead
         title="Pesanan saya"
-        eyebrow={state.session ? "DARI RAK KE RUMAH" : "SIMULASI LOKAL"}
+        description={
+          state.session
+            ? "Riwayat transaksi COD dan pembayaran online Xendit."
+            : "Riwayat simulasi lokal di perangkat ini."
+        }
       />
       {state.session ? (
         <p className="notice">
@@ -410,7 +511,7 @@ export function Orders() {
               </div>
               <strong>{money(o.total)}</strong>
               <Go href={`/pesanan/${o.id}`} outline>
-                Lihat detail <ArrowRight size={16} />
+                Lihat detail
               </Go>
             </div>
           </div>
@@ -590,8 +691,7 @@ export function OrderDetail({
               ? "Pembayaran pesanan"
               : "Detail pesanan"
         }
-        eyebrow={isGuestSimulated ? `${o.id} · SIMULASI LOKAL` : o.id}
-        description={`${new Date(o.date).toLocaleString("id-ID")} · ${o.method}`}
+        description={`${o.id}${isGuestSimulated ? " · Simulasi Lokal" : ""} · ${new Date(o.date).toLocaleString("id-ID")} · ${o.method}`}
       >
         {invoice ? (
           <Button onClick={() => window.print()}>
@@ -637,10 +737,13 @@ export function OrderDetail({
                 {o.method} · Total <strong>{money(o.total)}</strong>
               </p>
               {o.paymentExpiresAt && (
-                <p className="muted">
-                  Batas pembayaran:{" "}
-                  {new Date(o.paymentExpiresAt).toLocaleString("id-ID")}
-                </p>
+                <>
+                  <PaymentCountdown expiresAt={o.paymentExpiresAt} />
+                  <p className="muted">
+                    Batas pembayaran:{" "}
+                    {new Date(o.paymentExpiresAt).toLocaleString("id-ID")}
+                  </p>
+                </>
               )}
               {o.paymentSetupError && (
                 <p className="form-error" role="alert">
@@ -655,7 +758,7 @@ export function OrderDetail({
                       target="_blank"
                       rel="noopener noreferrer"
                     >
-                      Bayar sekarang via Xendit ↗
+                      Bayar sekarang via Xendit
                     </a>
                   </Button>
                 )}
@@ -667,21 +770,16 @@ export function OrderDetail({
                   <RefreshCw size={15} />{" "}
                   {checkingPayment ? "Memeriksa…" : "Periksa status pembayaran"}
                 </Button>
-                <Confirm
-                  title="Batalkan pesanan?"
-                  text="Stok fisik dan kuota voucher akan dikembalikan secara otomatis."
-                  action={() => {
-                    setBusy(true);
-                    void transition(o.id, "Dibatalkan").finally(() =>
-                      setBusy(false),
-                    );
-                  }}
-                >
-                  <Button variant="ghost" disabled={busy}>
-                    Batalkan pesanan
-                  </Button>
-                </Confirm>
               </div>
+              <p className="muted small" style={{ marginTop: 12 }}>
+                Sesi pembayaran Xendit kedaluwarsa otomatis setelah 30 menit jika
+                tidak dibayar, dan stok serta kuota voucher akan dikembalikan
+                otomatis.{" "}
+                <Link href="/kontak" className="text-link small">
+                  Hubungi CS
+                </Link>{" "}
+                bila perlu pembatalan lebih awal.
+              </p>
               {paymentMessage && (
                 <p className="notice" role="status">
                   {paymentMessage}
@@ -699,7 +797,7 @@ export function OrderDetail({
 
           {isGuestSimulated && (
             <p className="notice">
-              <strong>Simulasi Checkout Lokal</strong> — bukti pesanan ini dibuat secara lokal dan tidak memotong stok atau saldo bank asli.
+              <strong>Simulasi Checkout Lokal</strong>: bukti pesanan ini dibuat secara lokal dan tidak memotong stok atau saldo bank asli.
             </p>
           )}
           <section className="panel">

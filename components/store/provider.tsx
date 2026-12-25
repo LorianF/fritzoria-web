@@ -17,6 +17,7 @@ import type {
   Format,
   OrderStatus,
   GuestOrder,
+  ReaderNote,
 } from "@/lib/store/types";
 import { available, isEbookPurchasable } from "@/lib/store/logic";
 import { mergeCuratedCatalog } from "@/lib/store/reading-meta";
@@ -26,7 +27,7 @@ import {
   transitionCodOrder,
   transitionOrder,
 } from "@/lib/supabase/orders";
-import { fromDatabaseBook, type DatabaseBook } from "@/lib/supabase/books";
+import { fetchPublicBooks } from "@/lib/supabase/books";
 import {
   loadRemoteUserState,
   syncRemoteUserState,
@@ -79,6 +80,8 @@ const blank: State = {
   seen: [],
   progress: {},
   bookmarks: {},
+  notes: {},
+  totalPages: {},
   subscribed: [],
 };
 
@@ -136,6 +139,8 @@ function persistState(next: State) {
     seen: next.seen,
     progress: guestEntries(next.progress),
     bookmarks: guestEntries(next.bookmarks),
+    notes: guestEntries(next.notes),
+    totalPages: guestEntries(next.totalPages),
   };
   localStorage.setItem(KEY, JSON.stringify(safe));
   localStorage.setItem(CART_KEY, JSON.stringify(next.cart));
@@ -146,6 +151,8 @@ function persistState(next: State) {
         email: next.session,
         progress: next.progress,
         bookmarks: next.bookmarks,
+        notes: next.notes,
+        totalPages: next.totalPages,
         subscribed: next.subscribed,
       }),
     );
@@ -171,7 +178,13 @@ const Context = createContext<{
   acceptBooks: (books: Book[], deletedSlug?: string) => void;
   update: Update;
   updateAccount: UpdateAccount;
-  saveReaderProgress: (slug: string, page: number, bookmarks: number[]) => void;
+  saveReaderProgress: (
+    slug: string,
+    page: number,
+    bookmarks: number[],
+    notes?: ReaderNote[],
+    totalPages?: number,
+  ) => void;
   add: (slug: string, format: Format, qty?: number) => boolean;
   wish: (slug: string) => void;
   guestOrders: GuestOrder[];
@@ -210,15 +223,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const request = ++booksRequest.current;
     setBooksReady(false);
     try {
-      const { data, error } = await getSupabaseBrowserClient()
-        .from("books")
-        .select("*")
-        .order("created_at", { ascending: false });
+      const fetched = await fetchPublicBooks(getSupabaseBrowserClient());
       if (request !== booksRequest.current) return;
-      if (error) throw error;
-      const merged = mergeCuratedCatalog(
-        (data as DatabaseBook[]).map(fromDatabaseBook),
-      );
+      const merged = mergeCuratedCatalog(fetched);
       setRemoteBooks(merged);
       setBooksError(
         merged.length === 0 && fallbackCatalogCount === 0
@@ -331,6 +338,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           seen: proposed.seen,
           progress: guestEntries(proposed.progress),
           bookmarks: guestEntries(proposed.bookmarks),
+          notes: guestEntries(proposed.notes),
+          totalPages: guestEntries(proposed.totalPages),
         }
       : proposed;
     ref.current = next;
@@ -389,17 +398,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const readerSyncTimer = useRef<number | undefined>(undefined);
   const saveReaderProgress = useCallback(
-    (slug: string, page: number, bookmarks: number[]) => {
+    (
+      slug: string,
+      page: number,
+      bookmarks: number[],
+      notes?: ReaderNote[],
+      totalPages?: number,
+    ) => {
       const key = `${ref.current.session || "guest"}:${slug}`;
+      const nextNotes = notes ?? ref.current.notes[key] ?? [];
+      const nextTotal = totalPages ?? ref.current.totalPages[key];
       update((s) => ({
         ...s,
         progress: { ...s.progress, [key]: page },
         bookmarks: { ...s.bookmarks, [key]: bookmarks },
+        ...(notes !== undefined ? { notes: { ...s.notes, [key]: nextNotes } } : {}),
+        ...(typeof nextTotal === "number" && nextTotal >= 1
+          ? { totalPages: { ...s.totalPages, [key]: nextTotal } }
+          : {}),
       }));
       if (!ref.current.session) return;
       if (readerSyncTimer.current) window.clearTimeout(readerSyncTimer.current);
       readerSyncTimer.current = window.setTimeout(() => {
-        void saveRemoteReaderState(slug, page, bookmarks).catch(() => {
+        void saveRemoteReaderState(
+          slug,
+          page,
+          bookmarks,
+          nextNotes,
+          nextTotal,
+        ).catch(() => {
           /* local session fallback remains intact */
         });
       }, 350);
@@ -451,6 +478,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             bookmarks: guestEntries(
               (parsed.bookmarks || {}) as Record<string, number[]>,
             ),
+            notes: guestEntries(
+              (parsed.notes || {}) as Record<string, ReaderNote[]>,
+            ),
+            totalPages: guestEntries(
+              (parsed.totalPages || {}) as Record<string, number>,
+            ),
           };
           ref.current = next;
           queueMicrotask(() => setState(next));
@@ -495,6 +528,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                   (n.bookmarks || {}) as Record<string, number[]>,
                 ),
               },
+              notes: {
+                ...ref.current.notes,
+                ...guestEntries((n.notes || {}) as Record<string, ReaderNote[]>),
+              },
+              totalPages: {
+                ...ref.current.totalPages,
+                ...guestEntries((n.totalPages || {}) as Record<string, number>),
+              },
             };
             ref.current = next;
             setState(next);
@@ -522,6 +563,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             privateState = {
               progress: saved.progress || {},
               bookmarks: saved.bookmarks || {},
+              notes: saved.notes || {},
+              totalPages: saved.totalPages || {},
               subscribed: Array.isArray(saved.subscribed)
                 ? saved.subscribed
                 : [],
@@ -541,6 +584,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               seen: current.seen,
               progress: guestEntries(current.progress),
               bookmarks: guestEntries(current.bookmarks),
+              notes: guestEntries(current.notes),
+              totalPages: guestEntries(current.totalPages),
               ...privateState,
             };
       const profiles =
@@ -616,6 +661,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           bookmarks: readerStates
             ? { ...current.bookmarks, ...readerStates.bookmarks }
             : current.bookmarks,
+          notes: readerStates
+            ? { ...current.notes, ...readerStates.notes }
+            : current.notes,
+          totalPages: readerStates
+            ? { ...current.totalPages, ...readerStates.totalPages }
+            : current.totalPages,
         };
         ref.current = next;
         setState(next);

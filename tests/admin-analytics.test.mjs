@@ -9,6 +9,7 @@ import {
   freeShippingProgress,
   ordersToCsv,
   subscribersToCsv,
+  waitlistToCsv,
 } from '../lib/store/admin-analytics.ts';
 
 test('freeShippingProgress computes remaining amount and qualification accurately', () => {
@@ -137,6 +138,11 @@ test('ordersToCsv and subscribersToCsv produce valid CRLF CSV with safe cells', 
     { email: 'reader@example.com', created_at: '2026-12-24T01:00:00.000Z' },
   ]);
   assert.match(subCsv, /^Email,Tanggal Daftar\r\nreader@example\.com,/);
+
+  const wlCsv = waitlistToCsv([
+    { id: 'w-1', email: '=bad@example.com', bookSlug: 'laut-bercerita', createdAt: '2026-12-25T02:00:00.000Z' },
+  ]);
+  assert.match(wlCsv, /^Email,Slug Buku,Tanggal Daftar\r\n'=bad@example\.com,laut-bercerita,/);
 });
 
 test('estimateReadingMinutes estimates remaining reading time from current page', () => {

@@ -1,4 +1,3 @@
-import catalog from "@/lib/store/catalog.json";
 import {
   getBookExcerpt,
   getBookMoods,
@@ -12,6 +11,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const CACHE_HEADERS = { "Cache-Control": "public, max-age=60" };
+const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function GET(
   _request: Request,
@@ -21,7 +21,7 @@ export async function GET(
   if (!/^[a-z0-9]+(?:-+[a-z0-9]+)*$/.test(slug) || slug.length > 200) {
     return Response.json(
       { error: "Slug buku tidak valid." },
-      { status: 400, headers: { "Cache-Control": "no-store" } },
+      { status: 400, headers: NO_STORE_HEADERS },
     );
   }
 
@@ -29,13 +29,16 @@ export async function GET(
   try {
     rawBook = (await loadPublicBook(slug)) as Book | undefined;
   } catch {
-    rawBook = (catalog as Book[]).find((b) => b.slug === slug && !b.hidden);
+    return Response.json(
+      { error: "Katalog sedang tidak dapat dimuat. Silakan coba lagi." },
+      { status: 503, headers: NO_STORE_HEADERS },
+    );
   }
 
   if (!rawBook || rawBook.hidden) {
     return Response.json(
       { error: "Buku tidak ditemukan." },
-      { status: 404, headers: { "Cache-Control": "no-store" } },
+      { status: 404, headers: NO_STORE_HEADERS },
     );
   }
 

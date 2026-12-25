@@ -20,6 +20,8 @@ test('HTTP: admin-only POST, origin, validation, owner isolation, server amount 
   assert.equal((await post(null,{channel:'DANA'})).status,401);
   assert.equal((await post('customer-fixture',{channel:'DANA'})).status,403);
   assert.equal((await post('admin-fixture',{channel:'DANA'},'https://evil.test')).status,403);
+  assert.equal((await post('admin-fixture',{channel:'DANA'},'not-a-url')).status,403);
+  assert.equal((await post('admin-fixture',{channel:'DANA'},'javascript://127.0.0.1:5176')).status,403);
   assert.equal((await post('admin-fixture',{channel:'QRIS'})).status,400);
   const response=await post('admin-fixture',{channel:'BNI_VIRTUAL_ACCOUNT',amount:1});
   assert.equal(response.status,201,await response.clone().text());
@@ -52,9 +54,9 @@ test('browser: admin simulation, no QRIS, verified result and responsive layout'
   assert.equal(await p.locator('option[value="QRIS"]').count(),0);
   for(const width of [375,768,1440]){await p.setViewportSize({width,height:900});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
   await p.getByRole('button',{name:'Buat simulasi Rp10.000'}).click();
-  await p.getByRole('link',{name:'Buka pembayaran Mode Tes Xendit ↗'}).waitFor();
+  await p.getByRole('link',{name:'Buka pembayaran Mode Tes Xendit'}).waitFor();
   await p.getByRole('button',{name:'Periksa status dari Xendit'}).click();
-  await p.getByText('Simulasi selesai — bukan pembayaran asli',{exact:true}).waitFor();
-  assert.equal(await p.getByRole('link',{name:'Buka pembayaran Mode Tes Xendit ↗'}).count(),0);
+  await p.getByText('Simulasi selesai, bukan pembayaran asli',{exact:true}).waitFor();
+  assert.equal(await p.getByRole('link',{name:'Buka pembayaran Mode Tes Xendit'}).count(),0);
   await c.close();
 });

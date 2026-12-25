@@ -109,3 +109,160 @@ test('checkout PostgreSQL transaction, ownership and retry behavior', async t =>
     });
   } finally { await db.close(); }
 });
+
+test('Xendit Live consistency migration blocks buyer self-cancel and enforces stock/voucher re-checks on late settlement', async () => {
+  const db = new PGlite();
+  const buyer = '00000000-0000-4000-8000-000000000011';
+  const admin = '00000000-0000-4000-8000-000000000015';
+  const addr = '00000000-0000-4000-8000-000000000013';
+  const asUser = (id) => db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+
+  try {
+    await db.exec(`
+      create role anon;
+      create role authenticated;
+      create role service_role bypassrls;
+      create role supabase_auth_admin;
+      create schema auth;
+      create table auth.users(id uuid primary key, email text, raw_user_meta_data jsonb);
+      create function auth.uid() returns uuid language sql stable as $$
+        select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+      $$;
+      create schema storage;
+      create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects(id uuid primary key, bucket_id text);
+      alter table storage.objects enable row level security;
+      create publication supabase_realtime;
+      grant usage on schema public, auth to anon, authenticated, service_role;
+    `);
+
+    const migrations = [
+      '202609090001_fritzoria_core.sql',
+      '202609090002_admin_books.sql',
+      '202609090003_categories.sql',
+      '202609100001_checkout.sql',
+      '202609110001_qa_cod.sql',
+      '20260911092022_simulation_orders.sql',
+      '20260923111051_customer_sandbox_payments.sql',
+      '20260924153316_support_chat.sql',
+      '20260924154453_optimize_support_chat.sql',
+      '20260924170011_harden_privileged_functions_and_rate_limits.sql',
+      '20260927020150_optimize_store_rls_and_rate_limits.sql',
+      '202612240001_store_features.sql',
+      '202612240002_xendit_live_payments.sql',
+      '202612240003_book_editorial_metadata.sql',
+      '202612240004_xendit_live_consistency.sql',
+      '202612240004_xendit_live_consistency.sql',
+    ];
+    for (const file of migrations) {
+      const sql = await readFile(new URL(`../supabase/migrations/${file}`, import.meta.url), 'utf8');
+      await db.exec(sql.replace('create extension if not exists pgcrypto;', ''));
+    }
+
+    await db.exec(`grant all on all tables in schema public to service_role;
+      grant all on all sequences in schema public to service_role;`);
+
+    await db.query('insert into auth.users(id, email) values ($1, $2), ($3, $4)', [
+      buyer, 'buyer-live@example.test', admin, 'admin-live@example.test',
+    ]);
+    await db.query("update public.profiles set role='admin' where id=$1", [admin]);
+    await db.query(`insert into public.addresses(id,user_id,label,recipient_name,phone,city,province,postal_code,street)
+      values ($1,$2,'Rumah','Buyer','081234567890','Jakarta','DKI Jakarta','12345','Jalan Uji Live 1')`, [addr, buyer]);
+    await db.exec(`
+      insert into public.categories(name) values ('Fiksi');
+      insert into public.books(slug,title,author,category,language,cover_url,source_url,summary,physical_price,original_price,stock,ebook_price,reader_path)
+      values
+        ('fisik-terbatas','Fisik Terbatas','Penulis A','Fiksi','Indonesia','/cover.jpg','https://example.test','Buku fisik stok terbatas untuk uji Xendit',100000,100000,2,null,null),
+        ('ebook-terbatas','Ebook Terbatas','Penulis B','Fiksi','Indonesia','/cover.jpg','https://example.test','Buku digital dengan voucher kuota satu',80000,80000,1,100000,'ebook-terbatas/naskah.txt');
+      insert into public.vouchers(code,percent,max_discount,min_subtotal,quota,active,description)
+      values ('ONCE1',20,20000,100000,1,true,'Kuota satu kali');
+    `);
+
+    await db.exec('set role service_role');
+    const physRes = (await db.query(
+      'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+      ['00000000-0000-4000-8000-000000000301', buyer, addr, JSON.stringify([{ slug: 'fisik-terbatas', format: 'fisik', qty: 2 }]), 'Reguler', 'QRIS', '', 198000, 'ONCE1'],
+    )).rows[0].r;
+    const physSession = 'ps-phys1234567890123456789012';
+    await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6)', [
+      physRes.order.id, buyer, physSession, 'ACTIVE', 'https://checkout.xendit.co/sessions/phys1', null,
+    ]);
+
+    // Buyer cannot self-cancel an active Xendit order
+    await db.exec('reset role; set role authenticated');
+    await asUser(buyer);
+    await assert.rejects(
+      db.query("select public.transition_order($1,'Menunggu pembayaran','Dibatalkan')", [physRes.order.order_number]),
+      /tidak dapat dibatalkan sendiri/,
+    );
+
+    // Admin cancel restores stock & voucher; late COMPLETED moves to Menunggu verifikasi
+    await asUser(admin);
+    await db.query("select public.transition_order($1,'Menunggu pembayaran','Dibatalkan')", [physRes.order.order_number]);
+    await db.exec('reset role');
+    assert.equal((await db.query("select stock from public.books where slug='fisik-terbatas'")).rows[0].stock, 2);
+    assert.equal((await db.query("select used_count from public.vouchers where code='ONCE1'")).rows[0].used_count, 0);
+
+    await db.exec('set role service_role');
+    const latePhys = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+      physRes.order.id, buyer, physSession, 'COMPLETED', 'https://checkout.xendit.co/sessions/phys1', null,
+    ])).rows[0].r;
+    assert.equal(latePhys.status, 'Menunggu verifikasi');
+
+    // If stock drops below 2 before admin approves, Menunggu verifikasi -> Diproses must fail cleanly
+    await db.exec("reset role; update public.books set stock = 1 where slug = 'fisik-terbatas'");
+    await db.exec('set role authenticated');
+    await asUser(admin);
+    await assert.rejects(
+      db.query("select public.transition_order($1,'Menunggu verifikasi','Diproses')", [physRes.order.order_number]),
+      /Stok fisik tidak cukup/,
+    );
+
+    // Restore stock to 2 -> admin approval re-deducts stock & voucher and resets stock_restored = false
+    await db.exec("reset role; update public.books set stock = 2 where slug = 'fisik-terbatas'");
+    await db.exec('set role authenticated');
+    await asUser(admin);
+    await db.query("select public.transition_order($1,'Menunggu verifikasi','Diproses')", [physRes.order.order_number]);
+    await db.exec('reset role');
+    assert.equal((await db.query("select stock from public.books where slug='fisik-terbatas'")).rows[0].stock, 0);
+    assert.equal((await db.query("select used_count from public.vouchers where code='ONCE1'")).rows[0].used_count, 1);
+    assert.equal((await db.query('select stock_restored from public.orders where id=$1', [physRes.order.id])).rows[0].stock_restored, false);
+
+    // Subsequent admin cancel restores both stock & voucher cleanly
+    await db.exec('set role authenticated');
+    await asUser(admin);
+    await db.query("select public.transition_order($1,'Diproses','Dibatalkan')", [physRes.order.order_number]);
+    await db.exec('reset role');
+    assert.equal((await db.query("select stock from public.books where slug='fisik-terbatas'")).rows[0].stock, 2);
+    assert.equal((await db.query("select used_count from public.vouchers where code='ONCE1'")).rows[0].used_count, 0);
+
+    // Digital order with voucher: late COMPLETED after expiry routes to Menunggu verifikasi and respects voucher quota
+    await db.exec('set role service_role');
+    const digRes = (await db.query(
+      'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9) as r',
+      ['00000000-0000-4000-8000-000000000302', buyer, null, JSON.stringify([{ slug: 'ebook-terbatas', format: 'ebook', qty: 1 }]), 'Reguler', 'QRIS', '', 80000, 'ONCE1'],
+    )).rows[0].r;
+    const digSession = 'ps-dig12345678901234567890123';
+    await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6)', [
+      digRes.order.id, buyer, digSession, 'EXPIRED', 'https://checkout.xendit.co/sessions/dig1', null,
+    ]);
+    // Another order consumes ONCE1 quota
+    await db.query(
+      'select public.reserve_xendit_order($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9)',
+      ['00000000-0000-4000-8000-000000000303', buyer, null, JSON.stringify([{ slug: 'ebook-terbatas', format: 'ebook', qty: 1 }]), 'Reguler', 'QRIS', '', 80000, 'ONCE1'],
+    );
+    const lateDig = (await db.query('select public.reconcile_xendit_order($1,$2,$3,$4,$5,$6) as r', [
+      digRes.order.id, buyer, digSession, 'COMPLETED', 'https://checkout.xendit.co/sessions/dig1', null,
+    ])).rows[0].r;
+    assert.equal(lateDig.status, 'Menunggu verifikasi');
+
+    await db.exec('reset role; set role authenticated');
+    await asUser(admin);
+    await assert.rejects(
+      db.query("select public.transition_order($1,'Menunggu verifikasi','Diproses')", [digRes.order.order_number]),
+      /Kuota voucher/,
+    );
+  } finally {
+    await db.close();
+  }
+});

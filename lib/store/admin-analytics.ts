@@ -1,4 +1,4 @@
-import type { Order } from "./types";
+import type { BookWaitlistEntry, Order } from "./types";
 
 const PAID_COD_STATUSES = ["Selesai", "Retur diajukan"];
 const PAID_ONLINE_STATUSES = ["Diproses", "Dikirim", "Selesai", "Retur diajukan"];
@@ -126,6 +126,12 @@ export function subscribersToCsv(
 ): string {
   const header = ["Email", "Tanggal Daftar"];
   const rows = subscribers.map((s) => [s.email, new Date(s.created_at).toISOString()]);
+  return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
+}
+
+export function waitlistToCsv(entries: BookWaitlistEntry[]): string {
+  const header = ["Email", "Slug Buku", "Tanggal Daftar"];
+  const rows = entries.map((e) => [e.email, e.bookSlug, new Date(e.createdAt).toISOString()]);
   return [header, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
 }
 

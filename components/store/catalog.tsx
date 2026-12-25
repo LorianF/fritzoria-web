@@ -47,12 +47,24 @@ import {
   unit,
   isPaid,
   isEbookPurchasable,
+  estimateShippingZone,
+  totals,
 } from "@/lib/store/logic";
 import type { Format, ReadingMoodId } from "@/lib/store/types";
-import { READING_MOODS, getBookMoods, getPairedBooks } from "@/lib/store/reading-meta";
+import {
+  READING_MOODS,
+  filterCatalogByDuration,
+  getBookMoods,
+  getCuratedBundleOffer,
+  getPairedBooks,
+  getReadingEstimate,
+} from "@/lib/store/reading-meta";
 import { ReadingBadge } from "./reading-badge";
 import { MoodCurator } from "./mood-curator";
-import { submitRemoteReview } from "@/lib/supabase/store-features";
+import {
+  submitRemoteReview,
+  subscribeRemoteNewsletter,
+} from "@/lib/supabase/store-features";
 
 const HOME_CATEGORIES = [
   "Novel Indonesia",
@@ -67,6 +79,10 @@ const HOME_CATEGORIES = [
 
 export function Home() {
   const { books, state, update, openPreview } = useStore();
+  const [bulletinEmail, setBulletinEmail] = useState("");
+  const [bulletinBusy, setBulletinBusy] = useState(false);
+  const [bulletinStatus, setBulletinStatus] = useState<"" | "created" | "exists">("");
+  const [bulletinError, setBulletinError] = useState("");
   const live = books.filter((b) => !b.hidden);
   const liveCategorySet = new Set(live.map((b) => b.category));
   const homeCategories = [
@@ -254,6 +270,79 @@ export function Home() {
         </section>
       )}
 
+      <section className="home-bulletin" aria-labelledby="home-bulletin-title">
+        <div>
+          <h2 id="home-bulletin-title">Buletin Rak Baru</h2>
+          <p>
+            Dapatkan pemberitahuan singkat saat judul baru masuk katalog dan
+            edisi bacaan klasik gratis ditambahkan ke rak digital Fritzoria.
+          </p>
+        </div>
+        <form
+          className="home-bulletin-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const cleaned = bulletinEmail.trim();
+            if (!cleaned || bulletinBusy) return;
+            setBulletinBusy(true);
+            setBulletinError("");
+            setBulletinStatus("");
+            try {
+              const res = await subscribeRemoteNewsletter(cleaned);
+              setBulletinStatus(res);
+              if (res === "created") {
+                setBulletinEmail("");
+                toast.success("Email terdaftar di Buletin Rak Baru.");
+              }
+            } catch (err) {
+              setBulletinError(
+                err instanceof Error
+                  ? err.message
+                  : "Email belum dapat disimpan. Periksa format email dan coba lagi.",
+              );
+            } finally {
+              setBulletinBusy(false);
+            }
+          }}
+        >
+          <label htmlFor="home-bulletin-email">Alamat email</label>
+          <div className="home-bulletin-row">
+            <Input
+              id="home-bulletin-email"
+              type="email"
+              required
+              maxLength={160}
+              placeholder="nama@email.com"
+              value={bulletinEmail}
+              disabled={bulletinBusy}
+              onChange={(e) => {
+                setBulletinEmail(e.target.value);
+                setBulletinError("");
+              }}
+            />
+            <Button type="submit" disabled={bulletinBusy}>
+              {bulletinBusy ? "Menyimpan…" : "Berlangganan"}
+            </Button>
+          </div>
+          {bulletinStatus === "created" && (
+            <p className="home-bulletin-status" role="status">
+              Terima kasih. Alamat email Anda sudah tercatat untuk kabar katalog
+              baru.
+            </p>
+          )}
+          {bulletinStatus === "exists" && (
+            <p className="home-bulletin-status" role="status">
+              Alamat email ini sudah terdaftar di Buletin Rak Baru Fritzoria.
+            </p>
+          )}
+          {bulletinError && (
+            <p className="form-error" role="alert">
+              {bulletinError}
+            </p>
+          )}
+        </form>
+      </section>
+
     </div>
   );
 }
@@ -272,6 +361,9 @@ export function Catalog({
   const cat = params.get("kategori") || "all";
   const authorFilter = params.get("penulis") || "all";
   const moodFilter = params.get("mood") || "all";
+  const rawDurasi = params.get("durasi") || "all";
+  const durasi: "all" | "quick" | "deep" =
+    rawDurasi === "quick" || rawDurasi === "deep" ? rawDurasi : "all";
   const format = params.get("format") || "all";
   const lang = params.get("bahasa") || "all";
   const sort = params.get("urut") || "pilihan";
@@ -295,25 +387,28 @@ export function Catalog({
       `${wish ? "/wishlist" : author ? "/penulis/" + encodeURIComponent(author) : "/katalog"}?${p}`,
     );
   };
-  let list = live.filter(
-    (b) =>
-      (!wish || state.wish.includes(b.slug)) &&
-      (!author || b.author === author.trim().replace(/\s+/g, " ")) &&
-      (authorFilter === "all" || b.author === authorFilter) &&
-      (moodFilter === "all" ||
-        getBookMoods(b).includes(moodFilter as ReadingMoodId)) &&
-      (cat === "all" || b.category === cat) &&
-      (format !== "ebook" || b.ebookPrice !== undefined) &&
-      (lang === "all" || b.language === lang) &&
-      (max === "all" || unit(b, format) <= Number(max)) &&
-      (!stock || format === "ebook" || b.stock > 0) &&
-      (!rated || ratingFor(b.slug, state.reviews).rating >= 4) &&
-      (collection !== "pilihan" || b.featured) &&
-      (collection !== "preorder" || b.preorder) &&
-      (!q ||
-        `${b.title} ${b.author} ${b.publisher} ${b.isbn}`
-          .toLowerCase()
-          .includes(q.toLowerCase())),
+  let list = filterCatalogByDuration(
+    live.filter(
+      (b) =>
+        (!wish || state.wish.includes(b.slug)) &&
+        (!author || b.author === author.trim().replace(/\s+/g, " ")) &&
+        (authorFilter === "all" || b.author === authorFilter) &&
+        (moodFilter === "all" ||
+          getBookMoods(b).includes(moodFilter as ReadingMoodId)) &&
+        (cat === "all" || b.category === cat) &&
+        (format !== "ebook" || b.ebookPrice !== undefined) &&
+        (lang === "all" || b.language === lang) &&
+        (max === "all" || unit(b, format) <= Number(max)) &&
+        (!stock || format === "ebook" || b.stock > 0) &&
+        (!rated || ratingFor(b.slug, state.reviews).rating >= 4) &&
+        (collection !== "pilihan" || b.featured) &&
+        (collection !== "preorder" || b.preorder) &&
+        (!q ||
+          `${b.title} ${b.author} ${b.publisher} ${b.isbn}`
+            .toLowerCase()
+            .includes(q.toLowerCase())),
+    ),
+    durasi,
   );
   list = [...list].sort((a, b) =>
     sort === "harga-naik"
@@ -327,7 +422,11 @@ export function Catalog({
             : sort === "rating"
               ? ratingFor(b.slug, state.reviews).rating -
                 ratingFor(a.slug, state.reviews).rating
-              : Number(b.featured) - Number(a.featured),
+              : sort === "singkat"
+                ? getReadingEstimate(a).minutes - getReadingEstimate(b).minutes
+                : sort === "panjang"
+                  ? getReadingEstimate(b).minutes - getReadingEstimate(a).minutes
+                  : Number(b.featured) - Number(a.featured),
   );
   const pages = Math.max(1, Math.ceil(list.length / 12));
   const current = Math.min(page, pages);
@@ -361,6 +460,14 @@ export function Catalog({
     activeFilters.push({ key: "penulis", label: `Penulis: ${authorFilter}` });
   if (moodFilter !== "all")
     activeFilters.push({ key: "mood", label: `Mood: ${moodLabel}` });
+  if (durasi !== "all")
+    activeFilters.push({
+      key: "durasi",
+      label:
+        durasi === "quick"
+          ? "Durasi: ≤ 3,5 jam"
+          : "Durasi: > 3,5 jam",
+    });
   if (format !== "all")
     activeFilters.push({
       key: "format",
@@ -453,6 +560,19 @@ export function Catalog({
               />
             </label>
             <label>
+              Durasi baca
+              <Pick
+                label="Durasi baca"
+                value={durasi}
+                onChange={(v) => change("durasi", v)}
+                options={[
+                  ["all", "Semua durasi"],
+                  ["quick", "Bacaan cepat (≤ 3,5 jam)"],
+                  ["deep", "Bacaan mendalam (> 3,5 jam)"],
+                ]}
+              />
+            </label>
+            <label>
               Format
               <Pick
                 label="Format buku"
@@ -533,6 +653,8 @@ export function Catalog({
                   ["harga-turun", "Harga tertinggi"],
                   ["az", "Judul A–Z"],
                   ["rating", "Rating tertinggi"],
+                  ["singkat", "Bacaan tersingkat"],
+                  ["panjang", "Bacaan terpanjang"],
                 ]}
               />
               <Button
@@ -541,7 +663,7 @@ export function Catalog({
                 onClick={() => setView("grid")}
                 aria-pressed={view === "grid"}
               >
-                <Grid2X2 size={17} />
+                <Grid2X2 size={17} aria-hidden="true" />
               </Button>
               <Button
                 variant="ghost"
@@ -549,7 +671,7 @@ export function Catalog({
                 onClick={() => setView("list")}
                 aria-pressed={view === "list"}
               >
-                <List size={17} />
+                <List size={17} aria-hidden="true" />
               </Button>
             </div>
           </div>
@@ -562,7 +684,7 @@ export function Catalog({
                   className="filter-chip"
                   onClick={() => change(f.key, "")}
                 >
-                  {f.label} <X size={13} />
+                  {f.label} <X size={13} aria-hidden="true" />
                 </button>
               ))}
               <button
@@ -658,6 +780,16 @@ export function Product({ slug }: { slug: string }) {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [city, setCity] = useState("");
   const [estimate, setEstimate] = useState(false);
+  const [waitlistEmail, setWaitlistEmail] = useState(state.session || "");
+  const [waitlistBusy, setWaitlistBusy] = useState(false);
+  const [waitlistStatus, setWaitlistStatus] = useState<"" | "created" | "exists">("");
+  const [waitlistError, setWaitlistError] = useState("");
+
+  useEffect(() => {
+    if (state.session && !waitlistEmail) {
+      queueMicrotask(() => setWaitlistEmail(state.session || ""));
+    }
+  }, [state.session, waitlistEmail]);
 
   useEffect(() => {
     if (bookSlug)
@@ -712,6 +844,17 @@ export function Product({ slug }: { slug: string }) {
   const buyDisabled =
     b.preorder || (format === "ebook" ? !ebookAllowed : !b.stock);
   const price = unit(b, format);
+  const existingPhysicalSubtotal = totals(
+    state.cart.filter((line) => line.format === "fisik"),
+    books,
+    undefined,
+    "Reguler",
+  ).subtotal;
+  const shippingEstimate = estimate
+    ? estimateShippingZone(city, existingPhysicalSubtotal + price * qty)
+    : null;
+  const showWaitlist = b.preorder || (format === "fisik" && b.stock === 0);
+  const bundleOffer = getCuratedBundleOffer(b, books);
   const paired = getPairedBooks(b, books, 4);
   const pairedSlugs = new Set(paired.map((x) => x.slug));
   const related = books.filter(
@@ -899,7 +1042,7 @@ export function Product({ slug }: { slug: string }) {
                   : "Stok habis"}
           </p>
           {format === "fisik" && (
-            <p className="muted small" style={{ marginBottom: 14 }}>
+            <p className="muted small" style={{ marginBottom: 8 }}>
               Gratis ongkir mulai belanja Rp250.000
             </p>
           )}
@@ -912,19 +1055,21 @@ export function Product({ slug }: { slug: string }) {
           {format === "fisik" && (
             <div className="quantity">
               <button
+                type="button"
                 disabled={qty <= 1}
                 onClick={() => setQty((q) => Math.max(1, q - 1))}
                 aria-label="Kurangi jumlah"
               >
-                <Minus size={16} />
+                <Minus size={16} aria-hidden="true" />
               </button>
               <span>{qty}</span>
               <button
+                type="button"
                 disabled={qty >= b.stock}
                 onClick={() => setQty((q) => Math.min(b.stock, q + 1))}
                 aria-label="Tambah jumlah"
               >
-                <Plus size={16} />
+                <Plus size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -949,17 +1094,104 @@ export function Product({ slug }: { slug: string }) {
           >
             Beli sekarang
           </Button>
-          <button className="wishlist-action" onClick={() => wish(slug)}>
+          <button type="button" className="wishlist-action" onClick={() => wish(slug)}>
             <Heart
               size={17}
+              aria-hidden="true"
               fill={state.wish.includes(slug) ? "currentColor" : "none"}
             />
             {state.wish.includes(slug)
               ? "Tersimpan di wishlist"
               : "Simpan ke wishlist"}
           </button>
+          {showWaitlist && (
+            <div className="pdp-waitlist" aria-label="Pengingat ketersediaan buku">
+              <h4>Ingatkan saat tersedia</h4>
+              <p>
+                {b.preorder
+                  ? "Catat email Anda agar kami kabari saat edisi preorder ini mulai dibuka."
+                  : "Stok fisik sedang habis. Daftarkan email untuk pengingat restok."}
+              </p>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const cleaned = waitlistEmail.trim();
+                  if (!cleaned || waitlistBusy) return;
+                  setWaitlistBusy(true);
+                  setWaitlistError("");
+                  setWaitlistStatus("");
+                  try {
+                    const res = await fetch("/api/books/waitlist", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ email: cleaned, slug: b.slug }),
+                    });
+                    const body = (await res.json().catch(() => ({}))) as {
+                      status?: "created" | "exists";
+                      error?: string;
+                    };
+                    if (!res.ok) {
+                      throw new Error(
+                        body.error || "Pengingat belum dapat disimpan. Coba lagi.",
+                      );
+                    }
+                    setWaitlistStatus(body.status || "created");
+                    toast.success(
+                      body.status === "exists"
+                        ? "Email Anda sudah terdaftar di daftar tunggu."
+                        : "Pengingat stok berhasil didaftarkan.",
+                    );
+                  } catch (err) {
+                    setWaitlistError(
+                      err instanceof Error
+                        ? err.message
+                        : "Pengingat belum dapat disimpan.",
+                    );
+                  } finally {
+                    setWaitlistBusy(false);
+                  }
+                }}
+              >
+                <label htmlFor="pdp-waitlist-email">
+                  Email untuk pengingat
+                  <Input
+                    id="pdp-waitlist-email"
+                    type="email"
+                    required
+                    maxLength={160}
+                    placeholder="nama@email.com"
+                    value={waitlistEmail}
+                    disabled={waitlistBusy}
+                    onChange={(e) => {
+                      setWaitlistEmail(e.target.value);
+                      setWaitlistError("");
+                    }}
+                  />
+                </label>
+                <Button type="submit" className="wide" disabled={waitlistBusy}>
+                  {waitlistBusy ? "Mendaftar…" : "Daftar pengingat"}
+                </Button>
+              </form>
+              {waitlistStatus === "created" && (
+                <p className="pdp-waitlist-status" role="status">
+                  Email Anda terdaftar. Kami akan mengirim kabar saat buku ini
+                  tersedia kembali.
+                </p>
+              )}
+              {waitlistStatus === "exists" && (
+                <p className="pdp-waitlist-status" role="status">
+                  Email Anda sudah tercatat di daftar tunggu untuk judul ini.
+                </p>
+              )}
+              {waitlistError && (
+                <p className="form-error" role="alert" style={{ marginTop: 8 }}>
+                  {waitlistError}
+                </p>
+              )}
+            </div>
+          )}
           <div className="shipping-check">
-            <Truck size={20} />
+            <Truck size={20} aria-hidden="true" />
             <strong>Estimasi pengiriman</strong>
             {format === "fisik" ? (
               <form
@@ -971,8 +1203,8 @@ export function Product({ slug }: { slug: string }) {
                 <Input
                   required
                   minLength={2}
-                  aria-label="Kota tujuan"
-                  placeholder="Kota tujuan"
+                  aria-label="Kota atau kode pos tujuan"
+                  placeholder="Kota atau kode pos (cth. Bandung)"
                   value={city}
                   onChange={(e) => {
                     setCity(e.target.value);
@@ -982,11 +1214,34 @@ export function Product({ slug }: { slug: string }) {
                 <Button type="submit" variant="outline">
                   Cek
                 </Button>
-                {estimate && (
-                  <p className="muted">
-                    {city}: reguler Rp18.000, ekspres Rp30.000 (gratis ongkir
-                    mulai Rp250.000).
-                  </p>
+                {shippingEstimate && (
+                  <div className="shipping-estimate-box" role="status">
+                    <p style={{ margin: 0 }}>
+                      <strong>{shippingEstimate.zone}</strong> ({city.trim()}):{" "}
+                      Reguler {shippingEstimate.regulerDays} (
+                      {shippingEstimate.freeShipping
+                        ? "Gratis"
+                        : money(shippingEstimate.regulerCost)}
+                      ), Ekspres {shippingEstimate.ekspresDays} (
+                      {shippingEstimate.freeShipping
+                        ? "Gratis"
+                        : money(shippingEstimate.ekspresCost)}
+                      ).
+                    </p>
+                    <p style={{ margin: "4px 0 0" }}>
+                      {shippingEstimate.freeShipping ? (
+                        <strong>
+                          Total belanja memenuhi syarat gratis ongkir.
+                        </strong>
+                      ) : (
+                        <>
+                          Tambah{" "}
+                          <strong>{money(shippingEstimate.remainingForFree)}</strong>{" "}
+                          lagi untuk gratis ongkir (min. Rp250.000).
+                        </>
+                      )}
+                    </p>
+                  </div>
                 )}
               </form>
             ) : (
@@ -1153,12 +1408,62 @@ export function Product({ slug }: { slug: string }) {
         </Tabs>
       </section>
       {paired.length > 0 && (
-        <Collection
-          title="Pasangan baca serasi"
-          subtitle="Kurasi lintas rak dengan suasana baca yang senada"
-          books={paired}
-          href={`/katalog?mood=${getBookMoods(b)[0]}`}
-        />
+        <section className="collection" aria-label="Pasangan baca serasi">
+          <div className="section-head">
+            <div>
+              <h2>Pasangan baca serasi</h2>
+              <p className="section-sub">
+                Kurasi lintas rak dengan suasana baca yang senada
+              </p>
+            </div>
+            <Link
+              href={`/katalog?mood=${getBookMoods(b)[0]}`}
+              className="text-link"
+            >
+              Lihat semua
+            </Link>
+          </div>
+          {bundleOffer && (
+            <div className="pair-bundle-bar">
+              <div className="pair-bundle-copy">
+                <strong>
+                  Bawa berpasangan: {b.title} + {bundleOffer.partner.title}
+                </strong>
+                <p>
+                  {bundleOffer.qualifiesFreeShipping
+                    ? "Kombinasi dua buku fisik ini sudah memenuhi syarat gratis ongkir."
+                    : `Tambah ${money(250000 - bundleOffer.combinedPrice)} lagi untuk gratis ongkir (min. Rp250.000).`}
+                </p>
+              </div>
+              <div className="pair-bundle-meta">
+                <span className="pair-bundle-total">
+                  {money(bundleOffer.combinedPrice)}
+                </span>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    const firstOk = add(b.slug, "fisik", 1);
+                    const secondOk = add(bundleOffer.partner.slug, "fisik", 1);
+                    if (firstOk && secondOk) {
+                      toast.success(
+                        `Pasangan "${b.title}" dan "${bundleOffer.partner.title}" masuk keranjang.`,
+                        {
+                          action: {
+                            label: "Keranjang",
+                            onClick: () => router.push("/keranjang"),
+                          },
+                        },
+                      );
+                    }
+                  }}
+                >
+                  Bawa berpasangan
+                </Button>
+              </div>
+            </div>
+          )}
+          <Grid books={paired.slice(0, 6)} />
+        </section>
       )}
       {related.length > 0 && (
         <Collection

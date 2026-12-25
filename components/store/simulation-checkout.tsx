@@ -24,7 +24,7 @@ const methods=[
   {value:"CIMB_VIRTUAL_ACCOUNT",label:"CIMB",mark:"CIMB",kind:"va"},
   {value:"BSI_VIRTUAL_ACCOUNT",label:"BSI",mark:"BSI",kind:"va"},
 ] as const;
-const statuses:Record<string,string>={ACTIVE:"Menunggu pembayaran simulasi",COMPLETED:"Simulasi selesai — bukan pembayaran asli",EXPIRED:"Simulasi kedaluwarsa",CANCELED:"Simulasi dibatalkan"};
+const statuses:Record<string,string>={ACTIVE:"Menunggu pembayaran simulasi",COMPLETED:"Simulasi selesai, bukan pembayaran asli",EXPIRED:"Simulasi kedaluwarsa",CANCELED:"Simulasi dibatalkan"};
 async function api<T>(path="",body?:unknown):Promise<T>{
   const {data}=await getSupabaseBrowserClient().auth.getSession();
   if(!data.session)throw new Error("Silakan masuk kembali.");
@@ -62,7 +62,7 @@ function Receipt({value}:{value:Result}){
     <p>Ongkir simulasi: {money(result.order.shipping)}</p><p>Total simulasi: <strong>{money(result.order.total)}</strong></p>
     <p>Tidak masuk pesanan asli, tidak memotong stok, tidak dicatat sebagai pendapatan, dan tidak dikirim.</p>
     {result.order.expires_at&&result.payment?.status==="ACTIVE"&&<p>Batas pembayaran: {new Date(result.order.expires_at).toLocaleString("id-ID")}. Reservasi stok hanya berlaku untuk sandbox.</p>}
-    {result.payment?.status==="ACTIVE"&&<p><a href={result.payment.url} target="_blank" rel="noopener noreferrer">Buka pembayaran Mode Tes Xendit ↗</a></p>}
+    {result.payment?.status==="ACTIVE"&&<p><a href={result.payment.url} target="_blank" rel="noopener noreferrer">Buka pembayaran Mode Tes Xendit</a></p>}
     {!result.payment&&<p role="alert">{result.order.setup_error||"Pembuatan sesi sedang berjalan atau hasilnya belum pasti. Periksa kembali; jangan membuat pesanan ganda."}</p>}
     <Button disabled={busy} onClick={()=>void refresh()}>{busy?"Memeriksa…":"Periksa status dari Xendit"}</Button>
     {error&&<p role="alert">{error}</p>}
@@ -104,9 +104,9 @@ export function SimulationCheckout({onBack}:{onBack:()=>void}){
     }finally{lock.current=false;setBusy(false);}
   }
   return <div className="wrap checkout-page simulation-checkout">
-    <PageHead title="Checkout — Mode Tes" description="Xendit sandbox · Tidak menerima uang sungguhan · Tanpa QRIS"/>
+    <PageHead title="Checkout Mode Tes" description="Xendit sandbox · Tidak menerima uang sungguhan · Tanpa QRIS"/>
     <CheckoutProgress current={3}/>
-    <div className="sandbox-banner"><ShieldCheck size={22}/><div><strong>Lingkungan pembayaran aman untuk pengujian</strong><p>Tidak memerlukan rekening, alamat, atau nomor HP pribadi. Gunakan simulasi resmi Xendit dan jangan transfer uang sungguhan.</p></div><span>MODE TES</span></div>
+    <div className="sandbox-banner"><ShieldCheck size={22}/><div><strong>Lingkungan pembayaran aman untuk pengujian</strong><p>Tidak memerlukan rekening, alamat, atau nomor HP pribadi. Gunakan simulasi resmi Xendit dan jangan transfer uang sungguhan.</p></div><span>Mode Tes</span></div>
     {result?<Receipt key={result.order.id} value={result}/>:<div className="checkout-layout">
       <section className="panel simulation-payment-panel">
         <div className="checkout-section-title"><span>1</span><div><h2><WalletCards size={21}/> Pilih channel pembayaran</h2><p>Semua channel di bawah menggunakan Xendit sandbox.</p></div></div>
@@ -134,7 +134,7 @@ export function SimulationCheckout({onBack}:{onBack:()=>void}){
         </div>
       </section>
       <aside className="panel order-summary checkout-order-summary simulation-summary">
-        <div className="checkout-summary-head"><div><p className="eyebrow">Mode Tes</p><h2>Ringkasan</h2></div><span>{methods.find(method=>method.value===channel)?.label}</span></div>
+        <div className="checkout-summary-head"><div><h2>Ringkasan simulasi</h2></div><span>{methods.find(method=>method.value===channel)?.label}</span></div>
         <div className="checkout-summary-items">{state.cart.map(line=>{const book=books.find(item=>item.slug===line.slug);return <div className="checkout-summary-item" key={line.slug}>{book&&<Cover book={book}/>}<span><strong>{book?.title||line.slug}</strong><small>{line.qty} × buku fisik</small></span><b>{money((book?.price||0)*line.qty)}</b></div>})}</div>
         <dl className="checkout-totals"><div><dt>Subtotal</dt><dd>{money(total.subtotal)}</dd></div><div><dt>Ongkir simulasi</dt><dd>{money(total.shipping)}</dd></div><div className="grand"><dt>Total simulasi</dt><dd>{money(total.total)}</dd></div></dl>
         <label className="check-label checkout-agreement"><input type="checkbox" checked={agree} disabled={busy} onChange={e=>setAgree(e.target.checked)}/>Saya memahami ini simulasi, bukan pembelian atau pembayaran asli.</label>
@@ -165,7 +165,7 @@ function CustomerSimulationOrders(){
     return()=>{canceled=true;};
   },[accountReady,state.session]);
   return <div className="wrap"><PageHead title="Pesanan Mode Tes" description="Riwayat terpisah dari pesanan dan pendapatan asli · 50 percobaan terbaru"/>
-    <p className="notice">MODE TES — tanpa uang asli atau pengiriman barang. Riwayat ini hanya menampilkan pembayaran akun Anda.</p>
+    <p className="notice">Mode Tes: tanpa uang asli atau pengiriman barang. Riwayat ini hanya menampilkan pembayaran akun Anda.</p>
     {!accountReady?<p>Memuat akun…</p>:!state.session?<Blank title="Masuk untuk melihat pembayaran" text="Riwayat Mode Tes tersimpan di akun Anda." href="/masuk?next=/pesanan-simulasi" cta="Masuk"/>:<>
       {selected&&<Receipt key={selected.order.id} value={selected}/>}
       {!orders.length&&!error&&<p>Belum ada pesanan simulasi yang dimuat.</p>}

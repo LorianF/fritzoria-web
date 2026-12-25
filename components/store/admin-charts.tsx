@@ -27,8 +27,7 @@ export function AdminSalesChart({ orders }: { orders: Order[] }) {
       <section className="panel admin-chart-panel">
         <div className="section-head">
           <div>
-            <p className="eyebrow">ANALITIK 14 HARI TERAKHIR</p>
-            <h2>Tren pesanan & pendapatan</h2>
+            <h2>Tren pesanan & pendapatan (14 hari terakhir)</h2>
           </div>
           <span className="small-tag">
             {totalOrders14d} pesanan · {money(totalRevenue14d)}
@@ -37,23 +36,23 @@ export function AdminSalesChart({ orders }: { orders: Order[] }) {
         <div className="admin-chart-box" role="img" aria-label="Grafik tren pesanan 14 hari terakhir">
           <ResponsiveContainer width="100%" height={230}>
             <BarChart data={series} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#DDD5C7" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
               <XAxis
                 dataKey="label"
-                tick={{ fontSize: 11, fill: "#57534E" }}
-                axisLine={{ stroke: "#DDD5C7" }}
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                axisLine={{ stroke: "var(--border)" }}
                 tickLine={false}
               />
               <YAxis
                 allowDecimals={false}
-                tick={{ fontSize: 11, fill: "#57534E" }}
+                tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                 axisLine={false}
                 tickLine={false}
               />
               <Tooltip
                 contentStyle={{
-                  background: "#FFFFFF",
-                  border: "1px solid #DDD5C7",
+                  background: "var(--card)",
+                  border: "1px solid var(--border)",
                   borderRadius: 4,
                   fontSize: 12,
                 }}
@@ -64,14 +63,13 @@ export function AdminSalesChart({ orders }: { orders: Order[] }) {
                     : [`${num} pesanan`, "Jumlah pesanan"];
                 }}
               />
-              <Bar dataKey="orders" name="orders" fill="#1B4332" radius={[3, 3, 0, 0]} maxBarSize={28} />
+              <Bar dataKey="orders" name="orders" fill="var(--brand-navy)" radius={[3, 3, 0, 0]} maxBarSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </div>
       </section>
 
       <section className="panel">
-        <p className="eyebrow">DISTRIBUSI STATUS</p>
         <h2>Ringkasan status pesanan</h2>
         {statuses.length ? (
           <div className="status-breakdown">

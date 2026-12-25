@@ -179,16 +179,20 @@ export function getBookMoods(
   }
 }
 
+function sanitizeExcerpt(excerpt: BookExcerpt): BookExcerpt {
+  return {
+    chapterLabel: (excerpt.chapterLabel || "Bab Pertama").replace(/\s*\u2014\s*/g, ": "),
+    pages: excerpt.pages.map((page) => page.replace(/\s*\u2014\s*/g, ", ")),
+  };
+}
+
 export function getBookExcerpt(book: Book): BookExcerpt {
   if (
     book.firstPageExcerpt &&
     Array.isArray(book.firstPageExcerpt.pages) &&
     book.firstPageExcerpt.pages.length > 0
   ) {
-    return {
-      chapterLabel: book.firstPageExcerpt.chapterLabel || "Bab Pertama",
-      pages: book.firstPageExcerpt.pages,
-    };
+    return sanitizeExcerpt(book.firstPageExcerpt);
   }
 
   const curated = CURATED_BY_SLUG.get(book.slug);
@@ -197,25 +201,22 @@ export function getBookExcerpt(book: Book): BookExcerpt {
     Array.isArray(curated.firstPageExcerpt.pages) &&
     curated.firstPageExcerpt.pages.length > 0
   ) {
-    return {
-      chapterLabel: curated.firstPageExcerpt.chapterLabel || "Bab Pertama",
-      pages: curated.firstPageExcerpt.pages,
-    };
+    return sanitizeExcerpt(curated.firstPageExcerpt);
   }
 
   const isEnglish = book.language === "Inggris";
   if (isEnglish) {
     return {
-      chapterLabel: "Opening Pages — Chapter One",
+      chapterLabel: "Opening Pages: Chapter One",
       pages: [
         `Every book begins with a quiet threshold between what we already assume and what we are willing to examine anew. In ${book.title}, ${book.author} opens with an invitation to slow down and pay attention to the small patterns shaping our choices.`,
-        `${book.summary}\n\nAcross these opening pages, the voice remains direct, attentive, and unhurried—offering room for reflection before the deeper chapters unfold.`,
+        `${book.summary}\n\nAcross these opening pages, the voice remains direct, attentive, and unhurried, offering room for reflection before the deeper chapters unfold.`,
       ],
     };
   }
 
   return {
-    chapterLabel: "Cuplikan Pembuka — Bab Pertama",
+    chapterLabel: "Cuplikan Pembuka: Bab Pertama",
     pages: [
       `Setiap bacaan yang baik dimulai dari keheningan kecil sebelum halaman pertama dibalik. Dalam ${book.title}, ${book.author} mengajak pembaca menjejakkan kaki pada persoalan yang dekat dengan keseharian sekaligus menggugah rasa ingin tahu.`,
       `${book.summary}\n\nNada penuturan pada lembar-lembar awal ini terasa jernih dan tertata, memberi ruang bagi pembaca untuk mengenal suara penulis sebelum memasuki bagian-bagian inti.`,
@@ -374,4 +375,33 @@ export function getPairedBooks(
     }
   }
   return picks;
+}
+
+export function filterCatalogByDuration(
+  books: Book[],
+  duration: "all" | "quick" | "deep",
+): Book[] {
+  if (duration === "all") return books;
+  return books.filter((book) => {
+    const minutes = getReadingEstimate(book).minutes;
+    return duration === "quick" ? minutes <= 210 : minutes > 210;
+  });
+}
+
+export function getCuratedBundleOffer(
+  book: Book,
+  books: Book[],
+): { partner: Book; combinedPrice: number; qualifiesFreeShipping: boolean } | null {
+  if (book.hidden || book.preorder || book.stock <= 0) return null;
+  const partners = getPairedBooks(book, books, 8).filter(
+    (candidate) => !candidate.hidden && !candidate.preorder && candidate.stock > 0,
+  );
+  const partner = partners[0];
+  if (!partner) return null;
+  const combinedPrice = book.price + partner.price;
+  return {
+    partner,
+    combinedPrice,
+    qualifiesFreeShipping: combinedPrice >= 250000,
+  };
 }

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#FBF8F3"/>
-  <rect x="10" y="8" width="44" height="48" rx="6" fill="#1B4332"/>
-  <path d="M41 8h8v17l-4-3.5L41 25V8z" fill="#9A3412"/>
-  <text x="19" y="45" fill="#FBF8F3" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-style="italic" font-weight="600">f.</text>
+  <rect width="64" height="64" rx="12" fill="#FFFFFF"/>
+  <rect x="10" y="8" width="44" height="48" rx="6" fill="#132B4C"/>
+  <path d="M41 8h8v17l-4-3.5L41 25V8z" fill="#1E4E8C"/>
+  <text x="19" y="45" fill="#FFFFFF" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-style="italic" font-weight="600">f.</text>
 </svg>

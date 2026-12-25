@@ -79,7 +79,7 @@ const content: Record<
       ],
       [
         "Batas waktu & pemulihan stok",
-        "Stok buku dicadangkan saat pesanan dibuat. Jika pembayaran online kedaluwarsa atau pesanan dibatalkan sebelum dikirim, stok dan kuota voucher dipulihkan otomatis satu kali.",
+        "Stok buku dicadangkan saat pesanan dibuat. Pesanan COD dapat dibatalkan sendiri selama status masih Menunggu pembayaran, sedangkan sesi pembayaran online Xendit yang tidak dibayar akan kedaluwarsa otomatis setelah 30 menit dan memulihkan stok serta kuota voucher satu kali.",
       ],
       [
         "Mode Tes (jika aktif)",
@@ -170,7 +170,7 @@ const faqs = [
   ],
   [
     "Bagaimana syarat pembatalan dan retur?",
-    "Pesanan bisa dibatalkan selama status masih Menunggu pembayaran (stok kembali otomatis). Retur diajukan dari detail pesanan berstatus Selesai dengan alasan 10 sampai 1.000 karakter.",
+    "Pesanan COD dapat dibatalkan sendiri selama status masih Menunggu pembayaran (stok kembali otomatis). Pesanan pembayaran online Xendit kedaluwarsa otomatis setelah 30 menit jika tidak dibayar dan memulihkan stok serta voucher. Retur diajukan dari detail pesanan berstatus Selesai dengan alasan 10 sampai 1.000 karakter.",
   ],
   [
     "E-book apa saja yang bisa langsung dibaca?",
@@ -193,7 +193,6 @@ export function Info({ page }: { page: string }) {
       </nav>
       <div className="info-layout">
         <aside>
-          <p className="eyebrow">PANDUAN TOKO</p>
           <h3>Informasi Fritzoria</h3>
           {Object.entries(content).map(([s, p]) => (
             <Link className={s === page ? "active" : ""} key={s} href={`/${s}`}>

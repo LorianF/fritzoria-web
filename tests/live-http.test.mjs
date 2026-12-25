@@ -69,8 +69,22 @@ test('HTTP Xendit Live checkout: QRIS order creation, replay, status reconciliat
 
   assert.equal((await post(body, null)).status, 401);
   assert.equal((await post(body, 'customer', 'https://evil.test')).status, 403);
+  assert.equal((await post(body, 'customer', 'not-a-valid-url')).status, 403);
+  assert.equal((await post(body, 'customer', 'javascript://127.0.0.1:5179')).status, 403);
+  assert.equal((await post({ ...body, courier: 'Kilat' })).status, 400);
+  assert.equal((await post({ ...body, courier: '' })).status, 400);
   assert.equal((await post({ ...body, channel: 'CARDS' })).status, 400);
   assert.equal((await post({ ...body, channel: 'BCA_VIRTUAL_ACCOUNT', expectedTotal: 5000 })).status, 400);
+
+  // Domain P0001 message forwarded cleanly; raw non-P0001 DB error never leaked
+  const domainErrRes = await post({ ...body, key: crypto.randomUUID(), note: 'trigger-domain-error' });
+  assert.equal(domainErrRes.status, 409);
+  assert.equal((await domainErrRes.json()).error, 'Stok buku tidak cukup.');
+
+  const internalErrRes = await post({ ...body, key: crypto.randomUUID(), note: 'trigger-internal-error' });
+  assert.equal(internalErrRes.status, 503);
+  const internalErrBody = await internalErrRes.json();
+  assert.equal(internalErrBody.error.includes('internal_secret'), false);
 
   const createdRes = await post(body, 'customer');
   assert.equal(createdRes.status, 201, await createdRes.clone().text());
@@ -91,6 +105,14 @@ test('HTTP Xendit Live checkout: QRIS order creation, replay, status reconciliat
   );
   assert.equal(statusRes.status, 200);
   assert.equal((await statusRes.json()).order.status, 'Diproses');
+
+  // GET reconciles Dibatalkan orders that still have an active Xendit payment_session_id
+  const canceledReconRes = await fetch(
+    `${base}/api/payments/live-orders?orderNumber=FR-CANCELED-RECON`,
+    { headers: { Authorization: 'Bearer customer' } },
+  );
+  assert.equal(canceledReconRes.status, 200);
+  assert.equal((await canceledReconRes.json()).order.status, 'Menunggu verifikasi');
 
   // Live webhook security & idempotency
   const webhook = (token, payload) =>
@@ -114,8 +136,12 @@ test('HTTP Xendit Live checkout: QRIS order creation, replay, status reconciliat
   );
 });
 
-test('HTTP private e-book reader enforces auth and verified ownership', async () => {
+test('HTTP private e-book reader enforces auth, rate limit, and verified ownership', async () => {
   assert.equal((await fetch(`${base}/api/reader/buku-digital`)).status, 401);
+  assert.equal(
+    (await fetch(`${base}/api/reader/buku-digital`, { headers: { Authorization: 'Bearer rate-limited' } })).status,
+    429,
+  );
   assert.equal(
     (await fetch(`${base}/api/reader/buku-digital`, { headers: { Authorization: 'Bearer other' } })).status,
     403,

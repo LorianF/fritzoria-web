@@ -137,6 +137,8 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
         seen: [],
         progress: {},
         bookmarks: {},
+        notes: {},
+        totalPages: {},
         subscribed: [],
       }),
     );
@@ -199,8 +201,8 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
   await p.locator('.checkout-agreement input[type="checkbox"]').check();
   await p.getByRole('button', { name: /^Bayar Rp/ }).click();
 
-  await p.getByRole('link', { name: 'Bayar sekarang via Xendit ↗' }).waitFor();
-  const payHref = await p.getByRole('link', { name: 'Bayar sekarang via Xendit ↗' }).getAttribute('href');
+  await p.getByRole('link', { name: 'Bayar sekarang via Xendit' }).waitFor();
+  const payHref = await p.getByRole('link', { name: 'Bayar sekarang via Xendit' }).getAttribute('href');
   assert.match(payHref || '', /^https:\/\/checkout\.xendit\.co\/sessions\//);
   assert.deepEqual(consoleErrors, []);
 

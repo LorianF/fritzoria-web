@@ -74,6 +74,8 @@ function LookInsideDialog({
     .split(/\n\s*\n/)
     .map((p) => p.trim())
     .filter(Boolean);
+  const useDropCap =
+    current === 0 && /^[A-Za-zÀ-ÖØ-öø-ÿ]/.test(paragraphs[0] || "");
   const canBuy = !book.preorder && book.stock > 0;
 
   useEffect(() => {
@@ -92,7 +94,7 @@ function LookInsideDialog({
 
   const copyExcerptQuote = async () => {
     const firstParagraph = paragraphs[0] || pages[current];
-    const citation = `"${firstParagraph}" — ${book.title}, ${book.author} (Fritzoria)`;
+    const citation = `"${firstParagraph}" (${book.title}, ${book.author}, Fritzoria)`;
     try {
       await navigator.clipboard.writeText(citation);
       toast.success("Kutipan halaman disalin ke clipboard.");
@@ -117,7 +119,6 @@ function LookInsideDialog({
       >
         <header className="look-inside-header">
           <div>
-            <p className="eyebrow">Cuplikan Halaman Pertama</p>
             <h2 id={titleId} className="look-inside-title">
               {book.title}
             </h2>
@@ -198,7 +199,7 @@ function LookInsideDialog({
         <div className="look-inside-body">
           <p className="look-inside-chapter">{excerpt.chapterLabel}</p>
           <div
-            className={`look-inside-prose${current === 0 ? " has-dropcap" : ""}`}
+            className={`look-inside-prose${useDropCap ? " has-dropcap" : ""}`}
             style={{ fontSize }}
           >
             {paragraphs.map((paragraph, idx) => (

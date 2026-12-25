@@ -33,9 +33,12 @@ let mergeCuratedMetadata;
 let recommendBooksByMood;
 let getCompletionDays;
 let getPairedBooks;
+let filterCatalogByDuration;
+let getCuratedBundleOffer;
 let previewRoute;
 let recommendationsRoute;
 let simulateCheckoutRoute;
+let waitlistRoute;
 
 before(async () => {
   vite = await createServer({
@@ -57,6 +60,8 @@ before(async () => {
     recommendBooksByMood,
     getCompletionDays,
     getPairedBooks,
+    filterCatalogByDuration,
+    getCuratedBundleOffer,
   } = readingMeta);
   previewRoute = await vite.ssrLoadModule("/app/api/books/[slug]/preview/route.ts");
   recommendationsRoute = await vite.ssrLoadModule(
@@ -65,6 +70,7 @@ before(async () => {
   simulateCheckoutRoute = await vite.ssrLoadModule(
     "/app/api/checkout/simulate/route.ts",
   );
+  waitlistRoute = await vite.ssrLoadModule("/app/api/books/waitlist/route.ts");
 });
 
 after(async () => {
@@ -421,7 +427,7 @@ async function withMockedEnvAndFetch(envOverrides, fetchImpl, fn) {
   }
 }
 
-test("GET /api/books/[slug]/preview returns 200, 400, 404 and falls back cleanly on Supabase error", async () => {
+test("GET /api/books/[slug]/preview returns 200, 400, 404 and returns 503 no-store on DB error", async () => {
   const badRes = await previewRoute.GET(
     new Request("http://127.0.0.1/api/books/Bad_Slug!/preview"),
     { params: Promise.resolve({ slug: "Bad_Slug!" }) },
@@ -459,7 +465,7 @@ test("GET /api/books/[slug]/preview returns 200, 400, 404 and falls back cleanly
     },
   );
 
-  // Supabase network outage fallback still serves curated preview
+  // Supabase outage returns 503 with Cache-Control: no-store instead of serving stale catalog.json
   await withMockedEnvAndFetch(
     {
       NEXT_PUBLIC_SUPABASE_URL: "https://down.supabase.test",
@@ -469,13 +475,79 @@ test("GET /api/books/[slug]/preview returns 200, 400, 404 and falls back cleanly
       throw new Error("Simulated network outage");
     },
     async () => {
-      const fallbackRes = await previewRoute.GET(
+      const outageRes = await previewRoute.GET(
         new Request("http://127.0.0.1/api/books/laut-bercerita/preview"),
         { params: Promise.resolve({ slug: "laut-bercerita" }) },
       );
-      assert.equal(fallbackRes.status, 200);
-      const body = await fallbackRes.json();
-      assert.equal(body.slug, "laut-bercerita");
+      assert.equal(outageRes.status, 503);
+      assert.equal(outageRes.headers.get("cache-control"), "no-store");
+      const body = await outageRes.json();
+      assert.ok(typeof body.error === "string" && body.error.length > 0);
+    },
+  );
+});
+
+test("GET /api/books/recommendations computes readable accurately without leaking reader_path", async () => {
+  let seenSelect = "";
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://mock.supabase.test",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_mock",
+    },
+    async (input) => {
+      const u = new URL(typeof input === "string" ? input : input.url);
+      if (u.pathname === "/rest/v1/books") {
+        seenSelect = u.searchParams.get("select") || "";
+        return Response.json([
+          {
+            id: "b-1",
+            slug: "laut-bercerita",
+            title: "Laut Bercerita",
+            author: "Leila S. Chudori",
+            category: "Novel Indonesia",
+            language: "Indonesia",
+            isbn: null,
+            publisher: "Kepustakaan Populer Gramedia",
+            pages: 400,
+            publication_year: "2017",
+            cover_url: "/covers/laut-bercerita.webp",
+            source_url: "https://www.gramedia.com/products/laut-bercerita",
+            summary: "Novel tentang persahabatan dan perjuangan.",
+            physical_price: 92000,
+            original_price: 115000,
+            stock: 10,
+            ebook_price: 64000,
+            readable: true,
+            featured: true,
+            hidden: false,
+            preorder: false,
+            release_date: null,
+            moods: ["reflektif", "malam-hujan"],
+            first_page_excerpt: null,
+            created_at: "2026-09-10T00:00:00Z",
+          },
+        ]);
+      }
+      return Response.json([]);
+    },
+    async () => {
+      const res = await recommendationsRoute.GET(
+        new Request("http://127.0.0.1/api/books/recommendations?mood=malam-hujan&limit=2"),
+      );
+      assert.equal(res.status, 200);
+      assert.ok(seenSelect.length > 0 && seenSelect !== "*");
+      assert.equal(seenSelect.includes("reader_path"), false);
+      assert.equal(seenSelect.includes("readable"), true);
+      const data = await res.json();
+      assert.ok(data.books.length >= 1);
+      const laut = data.books.find((b) => b.slug === "laut-bercerita");
+      assert.ok(laut);
+      assert.equal(laut.readable, true);
+      for (const b of data.books) {
+        assert.equal("readerPath" in b, false);
+        assert.equal("reader_path" in b, false);
+        assert.equal(typeof b.readable, "boolean");
+      }
     },
   );
 });
@@ -718,6 +790,65 @@ test("POST /api/checkout/simulate validates physical, ebook-only, vouchers, and 
       assert.equal(order.courier, "Pengiriman Digital");
       assert.equal(order.total, 64000);
       assert.equal(order.address, undefined);
+
+      // When Supabase is configured and returns null for BACA10, do NOT fall back to DEFAULT_VOUCHERS
+      const rejectedVoucherRes = await post({
+        name: "Raka Mahendra",
+        phone: "081234567890",
+        street: "Jalan Diponegoro No. 42",
+        city: "Bandung",
+        province: "Jawa Barat",
+        postal: "40115",
+        courier: "Reguler",
+        paymentMethod: "QRIS (Simulasi)",
+        voucherCode: "BACA10",
+        lines: [{ slug: "laut-bercerita", format: "fisik", qty: 2 }],
+      });
+      assert.equal(rejectedVoucherRes.status, 400);
+    },
+  );
+
+  // Oversized body (> 16 KB) returns 413 and rate limit enforces 429
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: undefined,
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: undefined,
+      SUPABASE_SERVICE_ROLE_KEY: undefined,
+    },
+    null,
+    async () => {
+      const hugeRes = await simulateCheckoutRoute.POST(
+        new Request("http://127.0.0.1/api/checkout/simulate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "203.0.113.55",
+          },
+          body: JSON.stringify({ note: "x".repeat(17000) }),
+        }),
+      );
+      assert.equal(hugeRes.status, 413);
+      assert.equal(hugeRes.headers.get("cache-control"), "no-store");
+
+      let saw429 = false;
+      for (let i = 0; i < 31; i++) {
+        const r = await simulateCheckoutRoute.POST(
+          new Request("http://127.0.0.1/api/checkout/simulate", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-forwarded-for": "203.0.113.99",
+            },
+            body: "{}",
+          }),
+        );
+        if (r.status === 429) {
+          saw429 = true;
+          assert.equal(r.headers.get("cache-control"), "no-store");
+          break;
+        }
+      }
+      assert.equal(saw429, true, "Expected 429 after exceeding checkout simulation rate limit");
     },
   );
 });
@@ -744,4 +875,86 @@ test("recommendBooksByMood curates diverse categories and getPairedBooks / getCo
       `Paired book ${p.slug} should share a reading mood with Laut Bercerita`,
     );
   }
+
+  const quick = filterCatalogByDuration(catalog, "quick");
+  const deep = filterCatalogByDuration(catalog, "deep");
+  assert.ok(quick.length > 0 && deep.length > 0);
+  assert.equal(quick.length + deep.length, catalog.length);
+  assert.ok(quick.every((b) => getReadingEstimate(b).minutes <= 210));
+  assert.ok(deep.every((b) => getReadingEstimate(b).minutes > 210));
+
+  const bundle = getCuratedBundleOffer(laut, catalog);
+  assert.ok(bundle && bundle.partner.slug !== laut.slug);
+  assert.equal(bundle.combinedPrice, laut.price + bundle.partner.price);
+  assert.equal(getCuratedBundleOffer({ ...laut, stock: 0 }, catalog), null);
+});
+
+test("POST /api/books/waitlist validates email/slug, enforces stock/preorder eligibility, idempotency, and rate limits", async () => {
+  const registered = new Set();
+  await withMockedEnvAndFetch(
+    {
+      NEXT_PUBLIC_SUPABASE_URL: "https://mock.supabase.test",
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_mock",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-mock",
+    },
+    async (input, init) => {
+      const u = new URL(typeof input === "string" ? input : input.url);
+      if (u.pathname === "/rest/v1/rpc/consume_server_rate_limit") {
+        const body = JSON.parse(init?.body || "{}");
+        return Response.json(body.p_key !== "198.51.100.77");
+      }
+      if (u.pathname === "/rest/v1/books") {
+        const slug = u.searchParams.get("slug")?.replace(/^eq\./, "");
+        if (slug === "habis-stok") {
+          return Response.json({ slug, stock: 0, hidden: false, preorder: false });
+        }
+        if (slug === "preorder-buku") {
+          return Response.json({ slug, stock: 10, hidden: false, preorder: true });
+        }
+        if (slug === "tersedia-stok") {
+          return Response.json({ slug, stock: 5, hidden: false, preorder: false });
+        }
+        return Response.json(null);
+      }
+      if (u.pathname === "/rest/v1/book_waitlist") {
+        const payload = JSON.parse(init?.body || "{}");
+        const key = `${payload.email}:${payload.book_slug}`;
+        if (registered.has(key)) {
+          return Response.json({ code: "23505", message: "duplicate" }, { status: 409 });
+        }
+        registered.add(key);
+        return Response.json({ id: "wl-1", ...payload }, { status: 201 });
+      }
+      return Response.json(null);
+    },
+    async () => {
+      const call = (body, ip = "198.51.100.10") =>
+        waitlistRoute.POST(
+          new Request("http://127.0.0.1/api/books/waitlist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-forwarded-for": ip },
+            body: typeof body === "string" ? body : JSON.stringify(body),
+          }),
+        );
+
+      assert.equal((await call({ email: "not-an-email", slug: "habis-stok" })).status, 400);
+      assert.equal((await call({ email: "a@example.com", slug: "BAD_SLUG!" })).status, 400);
+      assert.equal((await call({ email: "a@example.com", slug: "x".repeat(17000) })).status, 413);
+      assert.equal((await call({ email: "a@example.com", slug: "tidak-ada" })).status, 404);
+      assert.equal((await call({ email: "a@example.com", slug: "tersedia-stok" })).status, 409);
+      assert.equal((await call({ email: "a@example.com", slug: "habis-stok" }, "198.51.100.77")).status, 429);
+
+      const created = await call({ email: "Reader@Example.com", slug: "habis-stok" });
+      assert.equal(created.status, 201);
+      assert.equal(created.headers.get("cache-control"), "no-store");
+      assert.equal((await created.json()).status, "created");
+
+      const duplicate = await call({ email: "reader@example.com", slug: "habis-stok" });
+      assert.equal(duplicate.status, 200);
+      assert.equal((await duplicate.json()).status, "exists");
+
+      const preorder = await call({ email: "reader@example.com", slug: "preorder-buku" });
+      assert.equal(preorder.status, 201);
+    },
+  );
 });
