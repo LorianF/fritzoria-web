@@ -244,6 +244,43 @@ label .check-label input { margin: 0; }
   border-color: var(--input);
   font-weight: 600;
 }
+.status-alert {
+  background: var(--alert-tint);
+  color: var(--accent-alert);
+  border-color: var(--alert-border);
+  font-weight: 600;
+}
+.ebook-catalog-notice {
+  background: var(--secondary);
+  border-left: 4px solid var(--brand-navy);
+  border-radius: 4px;
+  padding: 16px 20px;
+  margin-bottom: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.ebook-catalog-notice strong {
+  display: block;
+  font-size: 15px;
+  color: var(--brand-navy);
+  margin-bottom: 4px;
+}
+.ebook-catalog-notice p {
+  font-size: 14px;
+  color: var(--foreground);
+  max-width: 62ch;
+  margin: 0;
+}
+.pdp-notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 10px;
+}
 .text-link {
   display: inline-flex;
   align-items: center;
@@ -3655,6 +3692,11 @@ footer a:hover { color: #FFFFFF; text-decoration: underline; text-underline-offs
   .product-info { width: 100%; }
   .purchase-box { position: static; width: 100%; padding: 20px; }
   .purchase-box > [data-slot=button] { min-height: 44px; }
+  .ebook-catalog-notice [data-slot=button],
+  .pdp-notice-actions [data-slot=button],
+  .pdp-notice-actions .text-link,
+  .pdp-waitlist [data-slot=button] { min-height: 44px; height: auto; }
+  .pdp-waitlist input { min-height: 44px; }
   .wishlist-action { min-height: 44px; }
   .shipping-check form input { height: 44px; }
   .shipping-check form button { min-height: 44px; }
@@ -3781,7 +3823,7 @@ footer a:hover { color: #FFFFFF; text-decoration: underline; text-underline-offs
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 
 @media print {
-  .utility, .site-header, .demo-line, footer, .crumbs, [data-slot=button], .payment-box, .skip-link, .support-widget, .button-row, .order-stepper, .copy-chip, .admin-header {
+  .utility, .site-header, .demo-line, footer, .crumbs, [data-slot=button], .payment-box, .skip-link, .support-widget, .button-row, .order-stepper, .copy-chip, .admin-header, .home-bulletin, .cart-fillers {
     display: none !important;
   }
   .wrap { max-width: none; padding: 0; }

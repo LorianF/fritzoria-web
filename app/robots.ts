@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/seo/structured-data";
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -11,7 +12,9 @@ export default function robots(): MetadataRoute.Robots {
           "/api/",
           "/akun",
           "/checkout",
+          "/daftar",
           "/keranjang",
+          "/masuk",
           "/pesanan",
           "/pesanan-simulasi",
           "/uji-pembayaran",
@@ -19,9 +22,10 @@ export default function robots(): MetadataRoute.Robots {
           "/lupa-sandi",
           "/invoice",
           "/pembayaran/",
+          "/wishlist",
         ],
       },
     ],
-    sitemap: "https://fritzoria-web.vercel.app/sitemap.xml",
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

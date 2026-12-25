@@ -47,6 +47,7 @@ import {
   unit,
   isPaid,
   isEbookPurchasable,
+  isEbookComingSoon,
   estimateShippingZone,
   totals,
 } from "@/lib/store/logic";
@@ -399,7 +400,8 @@ export function Catalog({
         (format !== "ebook" || b.ebookPrice !== undefined) &&
         (lang === "all" || b.language === lang) &&
         (max === "all" || unit(b, format) <= Number(max)) &&
-        (!stock || format === "ebook" || b.stock > 0) &&
+        (!stock ||
+          (format === "ebook" ? isEbookPurchasable(b) : b.stock > 0)) &&
         (!rated || ratingFor(b.slug, state.reviews).rating >= 4) &&
         (collection !== "pilihan" || b.featured) &&
         (collection !== "preorder" || b.preorder) &&
@@ -696,6 +698,30 @@ export function Catalog({
               </button>
             </div>
           )}
+          {!wish &&
+            !author &&
+            format === "ebook" &&
+            !list.some((b) => isEbookPurchasable(b)) && (
+              <div className="ebook-catalog-notice" role="status">
+                <div>
+                  <strong>Edisi e-book berbayar sedang disiapkan</strong>
+                  <p>
+                    Naskah digital untuk judul berbayar belum tersedia untuk
+                    dibeli. Anda tetap dapat membaca edisi penuh{" "}
+                    <em>Pride and Prejudice</em> (61 bab) secara gratis di
+                    reader Fritzoria atau memesan edisi buku fisiknya.
+                  </p>
+                </div>
+                <div className="button-row">
+                  <Go href="/baca/pride-and-prejudice">
+                    Baca Pride and Prejudice gratis
+                  </Go>
+                  <Go href="/katalog?format=fisik" outline>
+                    Lihat buku fisik
+                  </Go>
+                </div>
+              </div>
+            )}
           {shown.length ? (
             <div className={view === "list" ? "list-view" : ""}>
               <Grid
@@ -841,6 +867,7 @@ export function Product({ slug }: { slug: string }) {
         (state.session && item.email === state.session)),
   );
   const ebookAllowed = isEbookPurchasable(b);
+  const ebookComingSoon = isEbookComingSoon(b);
   const buyDisabled =
     b.preorder || (format === "ebook" ? !ebookAllowed : !b.stock);
   const price = unit(b, format);
@@ -853,7 +880,10 @@ export function Product({ slug }: { slug: string }) {
   const shippingEstimate = estimate
     ? estimateShippingZone(city, existingPhysicalSubtotal + price * qty)
     : null;
-  const showWaitlist = b.preorder || (format === "fisik" && b.stock === 0);
+  const showWaitlist =
+    b.preorder ||
+    (format === "fisik" && b.stock === 0) ||
+    (format === "ebook" && ebookComingSoon);
   const bundleOffer = getCuratedBundleOffer(b, books);
   const paired = getPairedBooks(b, books, 4);
   const pairedSlugs = new Set(paired.map((x) => x.slug));
@@ -891,8 +921,26 @@ export function Product({ slug }: { slug: string }) {
             variant="outline"
             className="wide product-share"
             onClick={async () => {
+              const shareUrl = window.location.href;
+              if (
+                typeof navigator !== "undefined" &&
+                typeof navigator.share === "function"
+              ) {
+                try {
+                  await navigator.share({
+                    title: `${b.title} - ${b.author}`,
+                    text: `Lihat ${b.title} karya ${b.author} di Fritzoria`,
+                    url: shareUrl,
+                  });
+                  return;
+                } catch (err) {
+                  if (err instanceof DOMException && err.name === "AbortError") {
+                    return;
+                  }
+                }
+              }
               try {
-                await navigator.clipboard.writeText(window.location.href);
+                await navigator.clipboard.writeText(shareUrl);
                 toast.success("Tautan buku disalin.");
               } catch {
                 toast.error(
@@ -954,6 +1002,8 @@ export function Product({ slug }: { slug: string }) {
             onValueChange={(v) => {
               setFormat(v as Format);
               setQty(1);
+              setWaitlistStatus("");
+              setWaitlistError("");
             }}
             className="format-options"
           >
@@ -970,17 +1020,47 @@ export function Product({ slug }: { slug: string }) {
                 <RadioGroupItem value="ebook" />
                 <span>
                   <strong>E-book</strong>
-                  <small>{money(b.ebookPrice)}</small>
+                  <small>
+                    {ebookComingSoon
+                      ? "Naskah belum tersedia"
+                      : money(b.ebookPrice)}
+                  </small>
                 </span>
                 <Bookmark size={20} aria-hidden="true" />
               </label>
             )}
           </RadioGroup>
           {format === "ebook" && !ebookAllowed && (
-            <p className="notice">
-              Pembelian e-book belum tersedia untuk judul ini. Reader lengkap
-              tetap tersedia untuk bacaan klasik gratis.
-            </p>
+            <div className="notice">
+              <p style={{ margin: 0 }}>
+                Naskah digital untuk edisi e-book ini belum tersedia untuk
+                dibeli. Anda dapat memesan buku fisik atau membaca edisi klasik
+                gratis di reader.
+              </p>
+              <div className="pdp-notice-actions">
+                {!b.preorder && b.stock > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setFormat("fisik");
+                      setQty(1);
+                      setWaitlistStatus("");
+                      setWaitlistError("");
+                    }}
+                  >
+                    Beralih ke Buku fisik
+                  </Button>
+                )}
+                <Link
+                  href="/baca/pride-and-prejudice"
+                  className="text-link small"
+                >
+                  Baca klasik gratis
+                </Link>
+              </div>
+            </div>
           )}
           {format === "ebook" && ebookAllowed && (
             <p className="notice">
@@ -1021,7 +1101,11 @@ export function Product({ slug }: { slug: string }) {
         </div>
         <aside className="purchase-box">
           <h3>{format === "fisik" ? "Buku fisik" : "E-book"}</h3>
-          <div className="product-price">{money(price)}</div>
+          <div className="product-price">
+            {format === "ebook" && !ebookAllowed
+              ? "Belum tersedia"
+              : money(price)}
+          </div>
           {format === "fisik" && b.originalPrice > b.price && (
             <p className="muted">
               <s>{money(b.originalPrice)}</s>{" "}
@@ -1073,10 +1157,12 @@ export function Product({ slug }: { slug: string }) {
               </button>
             </div>
           )}
-          <div className="subtotal-line">
-            <span>Subtotal</span>
-            <strong>{money(price * qty)}</strong>
-          </div>
+          {!(format === "ebook" && !ebookAllowed) && (
+            <div className="subtotal-line">
+              <span>Subtotal</span>
+              <strong>{money(price * qty)}</strong>
+            </div>
+          )}
           <Button
             className="wide"
             disabled={buyDisabled}
@@ -1106,11 +1192,17 @@ export function Product({ slug }: { slug: string }) {
           </button>
           {showWaitlist && (
             <div className="pdp-waitlist" aria-label="Pengingat ketersediaan buku">
-              <h4>Ingatkan saat tersedia</h4>
+              <h4>
+                {format === "ebook" && ebookComingSoon
+                  ? "Ingatkan saat e-book tersedia"
+                  : "Ingatkan saat tersedia"}
+              </h4>
               <p>
-                {b.preorder
-                  ? "Catat email Anda agar kami kabari saat edisi preorder ini mulai dibuka."
-                  : "Stok fisik sedang habis. Daftarkan email untuk pengingat restok."}
+                {format === "ebook" && ebookComingSoon
+                  ? "Catat email Anda agar kami kabari segera setelah naskah e-book ini siap dibaca."
+                  : b.preorder
+                    ? "Catat email Anda agar kami kabari saat edisi preorder ini mulai dibuka."
+                    : "Stok fisik sedang habis. Daftarkan email untuk pengingat restok."}
               </p>
               <form
                 onSubmit={async (e) => {
@@ -1124,7 +1216,11 @@ export function Product({ slug }: { slug: string }) {
                     const res = await fetch("/api/books/waitlist", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ email: cleaned, slug: b.slug }),
+                      body: JSON.stringify({
+                        email: cleaned,
+                        slug: b.slug,
+                        format: format === "ebook" ? "ebook" : "fisik",
+                      }),
                     });
                     const body = (await res.json().catch(() => ({}))) as {
                       status?: "created" | "exists";
@@ -1139,7 +1235,9 @@ export function Product({ slug }: { slug: string }) {
                     toast.success(
                       body.status === "exists"
                         ? "Email Anda sudah terdaftar di daftar tunggu."
-                        : "Pengingat stok berhasil didaftarkan.",
+                        : format === "ebook"
+                          ? "Pengingat e-book berhasil didaftarkan."
+                          : "Pengingat stok berhasil didaftarkan.",
                     );
                   } catch (err) {
                     setWaitlistError(
@@ -1174,8 +1272,9 @@ export function Product({ slug }: { slug: string }) {
               </form>
               {waitlistStatus === "created" && (
                 <p className="pdp-waitlist-status" role="status">
-                  Email Anda terdaftar. Kami akan mengirim kabar saat buku ini
-                  tersedia kembali.
+                  {format === "ebook"
+                    ? "Email Anda terdaftar. Kami akan mengirim kabar saat naskah e-book ini tersedia."
+                    : "Email Anda terdaftar. Kami akan mengirim kabar saat buku ini tersedia kembali."}
                 </p>
               )}
               {waitlistStatus === "exists" && (

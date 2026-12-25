@@ -2,8 +2,9 @@ import type {Book,Line,Voucher,Order} from './types';
 export const money = (n:number) => new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 export const slugify = (s:string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 export const unit = (b:Book,f:string) => f==='ebook' ? (b.ebookPrice ?? b.price) : b.price;
-export const available = (b:Book,f:string) => f==='ebook' ? b.ebookPrice!==undefined : b.stock>0;
 export const isEbookPurchasable = (b:Book) => b.ebookPrice!==undefined && !!b.readable;
+export const isEbookComingSoon = (b:Book) => b.ebookPrice!==undefined && !b.readable;
+export const available = (b:Book,f:string) => f==='ebook' ? isEbookPurchasable(b) : b.stock>0;
 export function isVoucherExpired(v:Voucher|undefined){
  return Boolean(v?.expiresAt && Date.parse(v.expiresAt)<=Date.now());
 }

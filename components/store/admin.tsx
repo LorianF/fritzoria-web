@@ -50,7 +50,13 @@ import { Switch } from "@/components/ui/switch";
 import { useStore } from "./provider";
 import { Button, Input, Go, Cover, PageHead, Pick } from "./shared";
 import { Confirm } from "./account";
-import { money, slugify, isPaid, validISBN } from "@/lib/store/logic";
+import {
+  money,
+  slugify,
+  isPaid,
+  isEbookComingSoon,
+  validISBN,
+} from "@/lib/store/logic";
 import type { Book, BookWaitlistEntry, Profile, ReadingMoodId } from "@/lib/store/types";
 import { READING_MOODS } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -239,6 +245,9 @@ export function Admin({ section = "" }: { section?: string }) {
   const lowStockBooks = books
     .filter((b) => !b.hidden && b.stock < 5)
     .sort((a, b) => a.stock - b.stock);
+  const unreadableEbooks = books.filter(
+    (b) => !b.hidden && isEbookComingSoon(b),
+  );
   const filteredOrders = state.orders.filter(
     (o) =>
       (filter === "all" || o.status === filter) &&
@@ -359,6 +368,9 @@ export function Admin({ section = "" }: { section?: string }) {
                   <p>
                     {books.filter((b) => !b.hidden && b.stock < 5).length} buku
                     dengan stok di bawah 5
+                  </p>
+                  <p>
+                    {unreadableEbooks.length} buku dengan e-book tanpa naskah
                   </p>
                   <p>
                     {state.orders.filter((o) => o.status === "Diproses").length}{" "}
@@ -565,13 +577,20 @@ export function Admin({ section = "" }: { section?: string }) {
                       </div>
                     </TableCell>
                     <TableCell>
-                      <span className="small-tag">
-                        {b.hidden
-                          ? "Diarsipkan"
-                          : b.preorder
-                            ? "Preorder"
-                            : "Aktif"}
-                      </span>
+                      <div className="button-row">
+                        <span className="small-tag">
+                          {b.hidden
+                            ? "Diarsipkan"
+                            : b.preorder
+                              ? "Preorder"
+                              : "Aktif"}
+                        </span>
+                        {isEbookComingSoon(b) && (
+                          <span className="small-tag status-alert">
+                            E-book tanpa naskah
+                          </span>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="button-row">

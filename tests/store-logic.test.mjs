@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import {totals,cartError,validISBN,ratingFor,estimateShippingZone,suggestFreeShippingFillers} from '../lib/store/logic.ts';
+import {totals,cartError,validISBN,ratingFor,available,isEbookPurchasable,isEbookComingSoon,estimateShippingZone,suggestFreeShippingFillers} from '../lib/store/logic.ts';
 const catalog=JSON.parse(fs.readFileSync(new URL('../lib/store/catalog.json',import.meta.url),'utf8'));
 const book=catalog.find(b=>b.slug==='laut-bercerita');
 const voucher={code:'BACA10',percent:10,max:30000,min:150000,active:true};
@@ -56,4 +56,18 @@ test('suggestFreeShippingFillers picks non-cart in-stock books near remaining ga
  assert.equal(picks.some(p=>p.slug===book.slug),false);
  assert.ok(picks.every(p=>!p.hidden&&!p.preorder&&p.stock>0));
  assert.ok(picks[0].price>=100000);
+});
+test('available and isEbookComingSoon strictly gate unreadable paid e-books',()=>{
+ const unreadable={...book,ebookPrice:64000,readable:false};
+ const readable={...book,ebookPrice:64000,readable:true};
+ const physicalOnly={...book,ebookPrice:undefined,readable:false};
+ assert.equal(isEbookPurchasable(unreadable),false);
+ assert.equal(isEbookComingSoon(unreadable),true);
+ assert.equal(available(unreadable,'ebook'),false);
+ assert.equal(available(unreadable,'fisik'),true);
+ assert.equal(isEbookPurchasable(readable),true);
+ assert.equal(isEbookComingSoon(readable),false);
+ assert.equal(available(readable,'ebook'),true);
+ assert.equal(isEbookComingSoon(physicalOnly),false);
+ assert.equal(available(physicalOnly,'ebook'),false);
 });

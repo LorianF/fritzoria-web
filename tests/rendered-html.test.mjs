@@ -18,6 +18,31 @@ test("production HTML includes Fritzoria metadata without a development marker",
     const html = await response.text();
     assert.match(html, /<title>Fritzoria/);
     assert.doesNotMatch(html, /name="codex-preview"/);
+    assert.match(html, /rel="canonical" href="https:\/\/fritzoria-web\.vercel\.app"/);
+    assert.match(html, /application\/ld\+json/);
+    assert.match(html, /"@type":"BookStore"/);
+
+    // OpenGraph image renders valid PNG
+    const ogRes = await fetch(`${base}/opengraph-image`);
+    assert.equal(ogRes.status, 200);
+    assert.match(ogRes.headers.get("content-type") || "", /^image\/png/i);
+
+    // Book PDP renders canonical, OG image, Book + BreadcrumbList JSON-LD
+    const bookRes = await fetch(`${base}/buku/laut-bercerita`);
+    assert.equal(bookRes.status, 200);
+    const bookHtml = await bookRes.text();
+    assert.match(bookHtml, /rel="canonical" href="https:\/\/fritzoria-web\.vercel\.app\/buku\/laut-bercerita"/);
+    assert.match(bookHtml, /"@type":"Book"/);
+    assert.match(bookHtml, /"@type":"BreadcrumbList"/);
+
+    // Private/auth routes carry noindex while public /pembayaran info page stays indexable
+    const loginRes = await fetch(`${base}/masuk`);
+    assert.equal(loginRes.status, 200);
+    assert.match(await loginRes.text(), /noindex,\s*nofollow/i);
+
+    const paymentInfoRes = await fetch(`${base}/pembayaran`);
+    assert.equal(paymentInfoRes.status, 200);
+    assert.doesNotMatch(await paymentInfoRes.text(), /noindex/i);
   } finally {
     server.kill();
   }

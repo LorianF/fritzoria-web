@@ -906,13 +906,19 @@ test("POST /api/books/waitlist validates email/slug, enforces stock/preorder eli
       if (u.pathname === "/rest/v1/books") {
         const slug = u.searchParams.get("slug")?.replace(/^eq\./, "");
         if (slug === "habis-stok") {
-          return Response.json({ slug, stock: 0, hidden: false, preorder: false });
+          return Response.json({ slug, stock: 0, hidden: false, preorder: false, ebook_price: null, readable: false });
         }
         if (slug === "preorder-buku") {
-          return Response.json({ slug, stock: 10, hidden: false, preorder: true });
+          return Response.json({ slug, stock: 10, hidden: false, preorder: true, ebook_price: null, readable: false });
         }
         if (slug === "tersedia-stok") {
-          return Response.json({ slug, stock: 5, hidden: false, preorder: false });
+          return Response.json({ slug, stock: 5, hidden: false, preorder: false, ebook_price: null, readable: false });
+        }
+        if (slug === "ebook-belum-siap") {
+          return Response.json({ slug, stock: 12, hidden: false, preorder: false, ebook_price: 64000, readable: false });
+        }
+        if (slug === "ebook-tersedia") {
+          return Response.json({ slug, stock: 12, hidden: false, preorder: false, ebook_price: 50000, readable: true });
         }
         return Response.json(null);
       }
@@ -955,6 +961,16 @@ test("POST /api/books/waitlist validates email/slug, enforces stock/preorder eli
 
       const preorder = await call({ email: "reader@example.com", slug: "preorder-buku" });
       assert.equal(preorder.status, 201);
+
+      // E-book format waitlist: allowed iff ebook_price != null && !readable
+      assert.equal((await call({ email: "reader@example.com", slug: "ebook-belum-siap", format: "audiobook" })).status, 400);
+      assert.equal((await call({ email: "reader@example.com", slug: "tersedia-stok", format: "ebook" })).status, 409);
+      assert.equal((await call({ email: "reader@example.com", slug: "ebook-tersedia", format: "ebook" })).status, 409);
+      const ebookWait = await call({ email: "reader@example.com", slug: "ebook-belum-siap", format: "ebook" });
+      assert.equal(ebookWait.status, 201);
+      const ebookDup = await call({ email: "reader@example.com", slug: "ebook-belum-siap", format: "ebook" });
+      assert.equal(ebookDup.status, 200);
+      assert.equal((await ebookDup.json()).status, "exists");
     },
   );
 });

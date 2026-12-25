@@ -4,6 +4,7 @@ import "./globals.css";
 import { StoreProvider } from "@/components/store/provider";
 import { SupportWidget } from "@/components/store/support";
 import { LookInsideHost } from "@/components/store/look-inside";
+import { SITE_URL } from "@/lib/seo/structured-data";
 
 const newsreader = Newsreader({
   subsets: ["latin"],
@@ -24,18 +25,28 @@ export const viewport: Viewport = {
   themeColor: "#0F2340",
 };
 
+const SITE_DESCRIPTION =
+  "Toko buku fisik dan bacaan digital pilihan di Indonesia dengan pengiriman ke seluruh Indonesia.";
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://fritzoria-web.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title: "Fritzoria | Toko Buku Fisik & Digital",
-  description:
-    "Toko buku fisik dan e-book pilihan di Indonesia. Pembayaran COD dan Xendit (QRIS, VA, e-wallet).",
+  description: SITE_DESCRIPTION,
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
     type: "website",
     locale: "id_ID",
     siteName: "Fritzoria",
+    url: SITE_URL,
     title: "Fritzoria | Toko Buku Fisik & Digital",
-    description:
-      "Toko buku fisik dan bacaan digital dengan pengiriman ke seluruh Indonesia.",
+    description: SITE_DESCRIPTION,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Fritzoria | Toko Buku Fisik & Digital",
+    description: SITE_DESCRIPTION,
   },
   other:
     process.env.NODE_ENV === "development"

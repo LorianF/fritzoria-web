@@ -1,8 +1,8 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter, usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Search,
   Heart,
@@ -272,38 +272,57 @@ export function Card({
       )}
       <ReadingBadge book={book} compact />
       <div className="price-row">
-        <span className="price">{money(price)}</span>
-        {discount > 0 && (
-          <s className="old-price">{money(book.originalPrice)}</s>
+        {ebook && !isEbookPurchasable(book) ? (
+          <span className="price">
+            {!book.preorder && book.stock > 0
+              ? `Fisik ${money(book.price)}`
+              : "E-book belum tersedia"}
+          </span>
+        ) : (
+          <>
+            <span className="price">{money(price)}</span>
+            {discount > 0 && (
+              <s className="old-price">{money(book.originalPrice)}</s>
+            )}
+          </>
         )}
       </div>
       {!ebook && book.stock === 0 && (
         <p className="card-state">Stok habis</p>
       )}
+      {ebook && !isEbookPurchasable(book) && (
+        <p className="card-state">Naskah e-book belum tersedia</p>
+      )}
       {book.preorder && (
         <p className="card-state">Preorder</p>
       )}
       <div className="card-actions">
-        <Button
-          variant="outline"
-          className="card-add"
-          disabled={
-            (ebook && !isEbookPurchasable(book)) ||
-            book.preorder ||
-            (!ebook && !book.stock)
-          }
-          onClick={() => add(book.slug, format)}
-        >
-          {ebook
-            ? isEbookPurchasable(book)
-              ? "Tambah e-book"
-              : "E-book belum tersedia"
-            : book.preorder
-              ? "Preorder belum dibuka"
-              : book.stock === 0
-                ? "Stok habis"
-                : "Tambah ke keranjang"}
-        </Button>
+        {ebook && !isEbookPurchasable(book) && !book.preorder && book.stock > 0 ? (
+          <Button asChild variant="outline" className="card-add">
+            <Link href={`/buku/${book.slug}`}>Lihat edisi fisik</Link>
+          </Button>
+        ) : (
+          <Button
+            variant="outline"
+            className="card-add"
+            disabled={
+              (ebook && !isEbookPurchasable(book)) ||
+              book.preorder ||
+              (!ebook && !book.stock)
+            }
+            onClick={() => add(book.slug, format)}
+          >
+            {ebook
+              ? isEbookPurchasable(book)
+                ? "Tambah e-book"
+                : "E-book belum tersedia"
+              : book.preorder
+                ? "Preorder belum dibuka"
+                : book.stock === 0
+                  ? "Stok habis"
+                  : "Tambah ke keranjang"}
+          </Button>
+        )}
         <button
           type="button"
           className="card-preview-btn"
@@ -354,6 +373,71 @@ export function Collection({
   );
 }
 const RECENT_SEARCH_KEY = "fritzoria-recent-searches";
+
+function DesktopNavLinks({ path }: { path: string }) {
+  const params = useSearchParams();
+  const koleksi = params.get("koleksi") || "";
+  const urut = params.get("urut") || "";
+  const format = params.get("format") || "";
+  const hasPreset =
+    path === "/katalog" &&
+    (koleksi === "pilihan" ||
+      koleksi === "preorder" ||
+      urut === "baru" ||
+      format === "ebook");
+
+  const isNavActive = (href: string) => {
+    if (href === "/katalog") return path === "/katalog" && !hasPreset;
+    if (!href.includes("?")) return path === href;
+    const [base, query] = href.split("?");
+    if (path !== base) return false;
+    const expected = new URLSearchParams(query);
+    for (const [key, val] of expected.entries()) {
+      if (params.get(key) !== val) return false;
+    }
+    return true;
+  };
+
+  return (
+    <nav className="desktop-nav wrap" aria-label="Navigasi utama">
+      {nav.map(([label, href]) => (
+        <Link
+          className={isNavActive(href) ? "active" : ""}
+          key={href}
+          href={href}
+        >
+          {label}
+        </Link>
+      ))}
+      <Link className={path === "/pesanan" ? "track active" : "track"} href="/pesanan">
+        Lacak pesanan
+      </Link>
+      <Link className={path === "/bantuan" ? "active" : ""} href="/bantuan">
+        Bantuan
+      </Link>
+    </nav>
+  );
+}
+
+function DesktopNavFallback({ path }: { path: string }) {
+  return (
+    <nav className="desktop-nav wrap" aria-label="Navigasi utama">
+      {nav.map(([label, href]) => (
+        <Link
+          className={path === href ? "active" : ""}
+          key={href}
+          href={href}
+        >
+          {label}
+        </Link>
+      ))}
+      <Link className="track" href="/pesanan">
+        Lacak pesanan
+      </Link>
+      <Link href="/bantuan">Bantuan</Link>
+    </nav>
+  );
+}
 
 function readRecentSearches(): string[] {
   if (typeof window === "undefined") return [];
@@ -753,21 +837,11 @@ export function Shell({ children }: { children: ReactNode }) {
             )}
           </div>
         </div>
-        {!isCheckout && <nav className="desktop-nav wrap" aria-label="Navigasi utama">
-          {nav.map(([label, href]) => (
-            <Link
-              className={path === href ? "active" : ""}
-              key={href}
-              href={href}
-            >
-              {label}
-            </Link>
-          ))}
-          <Link className="track" href="/pesanan">
-            Lacak pesanan
-          </Link>
-          <Link href="/bantuan">Bantuan</Link>
-        </nav>}
+        {!isCheckout && (
+          <Suspense fallback={<DesktopNavFallback path={path} />}>
+            <DesktopNavLinks path={path} />
+          </Suspense>
+        )}
       </header>
       <main id="main" tabIndex={-1}>
         {ready ? (

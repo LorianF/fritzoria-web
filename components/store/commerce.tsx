@@ -396,7 +396,10 @@ export function Orders() {
   if (state.session && ordersError)
     return (
       <div className="wrap">
-        <p role="alert">{ordersError}</p>
+        <PageHead title="Pesanan saya" />
+        <p role="alert" className="form-error">
+          {ordersError}
+        </p>
         <Button onClick={() => void refreshOrders()}>Muat ulang</Button>
       </div>
     );
@@ -644,7 +647,10 @@ export function OrderDetail({
   if (state.session && ordersError)
     return (
       <div className="wrap">
-        <p role="alert">{ordersError}</p>
+        <PageHead title="Pesanan saya" />
+        <p role="alert" className="form-error">
+          {ordersError}
+        </p>
         <Button onClick={() => void refreshOrders()}>Muat ulang</Button>
       </div>
     );

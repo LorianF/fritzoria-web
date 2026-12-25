@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import catalog from "@/lib/store/catalog.json";
 import type { Book } from "@/lib/store/types";
+import { isMissingColumnError } from "@/lib/supabase/books";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +58,16 @@ function checkLocalRateLimit(clientKey: string): Response | null {
   return null;
 }
 
+type WaitlistBookRow = {
+  slug: string;
+  stock: number;
+  hidden: boolean;
+  preorder: boolean;
+  ebook_price?: number | null;
+  readable?: boolean | null;
+  reader_path?: string | null;
+};
+
 export async function POST(request: Request) {
   let raw: string;
   try {
@@ -93,6 +104,7 @@ export async function POST(request: Request) {
 
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const slug = typeof body.slug === "string" ? body.slug.trim() : "";
+  const rawFormat = body.format === undefined ? "fisik" : body.format;
 
   if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
     return Response.json(
@@ -106,6 +118,13 @@ export async function POST(request: Request) {
       { status: 400, headers: NO_STORE },
     );
   }
+  if (rawFormat !== "fisik" && rawFormat !== "ebook") {
+    return Response.json(
+      { error: "Format buku tidak valid." },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+  const format: "fisik" | "ebook" = rawFormat;
 
   const clientKey = extractClientKey(request);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -150,13 +169,29 @@ export async function POST(request: Request) {
       );
     }
 
-    let bookRes;
+    let bookResult: { data: WaitlistBookRow | null; error: unknown };
     try {
-      bookRes = await adminDb
+      const primary = await adminDb
         .from("books")
-        .select("slug,stock,hidden,preorder")
+        .select("slug,stock,hidden,preorder,ebook_price,readable")
         .eq("slug", slug)
         .maybeSingle();
+      if (primary.error && isMissingColumnError(primary.error)) {
+        const fallback = await adminDb
+          .from("books")
+          .select("slug,stock,hidden,preorder,ebook_price,reader_path")
+          .eq("slug", slug)
+          .maybeSingle();
+        bookResult = {
+          data: (fallback.data as WaitlistBookRow | null) ?? null,
+          error: fallback.error,
+        };
+      } else {
+        bookResult = {
+          data: (primary.data as WaitlistBookRow | null) ?? null,
+          error: primary.error,
+        };
+      }
     } catch {
       return Response.json(
         { error: "Status ketersediaan buku tidak dapat diperiksa." },
@@ -164,19 +199,37 @@ export async function POST(request: Request) {
       );
     }
 
-    if (bookRes.error) {
+    const { data: bookData, error: bookErr } = bookResult;
+    if (bookErr) {
       return Response.json(
         { error: "Status ketersediaan buku tidak dapat diperiksa." },
         { status: 503, headers: NO_STORE },
       );
     }
-    if (!bookRes.data || bookRes.data.hidden) {
+    if (!bookData || bookData.hidden) {
       return Response.json(
         { error: "Buku tidak ditemukan." },
         { status: 404, headers: NO_STORE },
       );
     }
-    if (!bookRes.data.preorder && bookRes.data.stock > 0) {
+    const isReadable =
+      typeof bookData.readable === "boolean"
+        ? bookData.readable
+        : Boolean(bookData.reader_path?.trim());
+    if (format === "ebook") {
+      if (bookData.ebook_price == null) {
+        return Response.json(
+          { error: "Edisi e-book tidak tersedia untuk buku ini." },
+          { status: 409, headers: NO_STORE },
+        );
+      }
+      if (isReadable) {
+        return Response.json(
+          { error: "E-book ini sudah tersedia dan dapat langsung dibeli." },
+          { status: 409, headers: NO_STORE },
+        );
+      }
+    } else if (!bookData.preorder && bookData.stock > 0) {
       return Response.json(
         { error: "Stok buku ini sedang tersedia dan dapat langsung dipesan." },
         { status: 409, headers: NO_STORE },
@@ -231,7 +284,20 @@ export async function POST(request: Request) {
       { status: 404, headers: NO_STORE },
     );
   }
-  if (!localBook.preorder && localBook.stock > 0) {
+  if (format === "ebook") {
+    if (localBook.ebookPrice === undefined) {
+      return Response.json(
+        { error: "Edisi e-book tidak tersedia untuk buku ini." },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+    if (localBook.readable) {
+      return Response.json(
+        { error: "E-book ini sudah tersedia dan dapat langsung dibeli." },
+        { status: 409, headers: NO_STORE },
+      );
+    }
+  } else if (!localBook.preorder && localBook.stock > 0) {
     return Response.json(
       { error: "Stok buku ini sedang tersedia dan dapat langsung dipesan." },
       { status: 409, headers: NO_STORE },
