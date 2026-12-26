@@ -37,10 +37,12 @@ const localRateBuckets = new Map<string, { count: number; resetAt: number }>();
 class ServiceUnavailableError extends Error {}
 
 function extractClientKey(request: Request): string {
+  // Prefer Vercel-set edge headers over client-spoofable forwarding headers.
   const raw =
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0] ||
+    request.headers.get("x-real-ip") ||
     request.headers.get("cf-connecting-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0] ||
-    request.headers.get("x-real-ip") ||
     "anonymous";
   const cleaned = raw.trim().slice(0, 100);
   return cleaned || "anonymous";

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Heart, Minus, Plus, ShoppingBag, Tag, Trash2, Truck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Progress } from "@/components/ui/progress";
@@ -29,8 +29,22 @@ import { freeShippingProgress } from "@/lib/store/admin-analytics";
 export function CartDrawer() {
   const { state, books, update, wish } = useStore();
   const [open, setOpen] = useState(false);
+  const [pop, setPop] = useState(false);
 
   const itemCount = state.cart.reduce((sum, line) => sum + line.qty, 0);
+  const prevCountRef = useRef(itemCount);
+  useEffect(() => {
+    const prev = prevCountRef.current;
+    prevCountRef.current = itemCount;
+    if (itemCount > prev) {
+      const start = window.setTimeout(() => setPop(true), 0);
+      const stop = window.setTimeout(() => setPop(false), 280);
+      return () => {
+        window.clearTimeout(start);
+        window.clearTimeout(stop);
+      };
+    }
+  }, [itemCount]);
   const t = totals(state.cart, books, undefined, "Reguler");
   const shipGoal = freeShippingProgress(t.subtotal);
   const activeVouchers = state.vouchers.filter((v) => isVoucherAvailable(v));
@@ -62,7 +76,9 @@ export function CartDrawer() {
           aria-label={itemCount ? `Keranjang (${itemCount} buku)` : "Keranjang"}
         >
           <ShoppingBag aria-hidden="true" />
-          <span className="count">{itemCount || ""}</span>
+          <span className="count" data-pop={pop ? "true" : undefined}>
+            {itemCount || ""}
+          </span>
         </button>
       </SheetTrigger>
       <SheetContent

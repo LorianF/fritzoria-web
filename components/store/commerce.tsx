@@ -47,6 +47,8 @@ import {
   unit,
   totals,
   cartError,
+  estimateCartWeightGrams,
+  formatWeight,
   suggestFreeShippingFillers,
 } from "@/lib/store/logic";
 import {
@@ -174,6 +176,7 @@ export function Cart() {
       </div>
     );
   const t = totals(state.cart, books, undefined, "Reguler");
+  const cartWeightGrams = estimateCartWeightGrams(state.cart, books);
   const error = cartError(state.cart, books);
   const shipGoal = freeShippingProgress(t.subtotal - t.discount);
   const fillers =
@@ -369,6 +372,12 @@ export function Cart() {
             </div>
           )}
           <Sum {...t} />
+          {t.physical && cartWeightGrams > 0 && (
+            <p className="weight-estimate-line">
+              Estimasi berat paket: ±{formatWeight(cartWeightGrams)} (
+              {Math.max(1, Math.ceil(cartWeightGrams / 1000))} kg)
+            </p>
+          )}
           <p className="muted small">
             Estimasi ongkir reguler. Kode voucher dapat dimasukkan saat
             checkout.

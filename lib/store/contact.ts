@@ -287,3 +287,76 @@ export function buildCartWhatsAppUrl(
     `Halo CS Fritzoria, saya ingin menanyakan keranjang belanja saya: ${summary}${extra} (estimasi ${formattedTotal}).`,
   );
 }
+
+export function buildBuyerOrderUpdateWhatsAppUrl(
+  buyerPhone: string,
+  order: {
+    id: string;
+    name?: string;
+    status: string;
+    courier?: string;
+    trackingCourier?: string;
+    trackingNumber?: string;
+  },
+  siteUrl = "https://fritzoria-web.vercel.app",
+): string {
+  const normalized = normalizeWhatsAppNumber(buyerPhone || "");
+  if (!normalized) return "";
+  const greetingName = order.name?.trim() ? ` ${order.name.trim()}` : "";
+  const parts = [
+    `Halo${greetingName}, update pesanan Fritzoria Anda (${order.id}): status saat ini "${order.status}".`,
+  ];
+  const courierLabel = order.trackingCourier?.trim() || order.courier?.trim();
+  if (order.trackingNumber?.trim()) {
+    parts.push(
+      courierLabel
+        ? `Kurir: ${courierLabel}, nomor resi: ${order.trackingNumber.trim()}.`
+        : `Nomor resi: ${order.trackingNumber.trim()}.`,
+    );
+  } else if (courierLabel) {
+    parts.push(`Layanan pengiriman: ${courierLabel}.`);
+  }
+  const baseUrl = siteUrl.replace(/\/+$/, "");
+  parts.push(`Lacak pesanan kapan saja di ${baseUrl}/lacak`);
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(cleanMessage(parts.join(" ")))}`;
+}
+
+export function formatWishlistShareText(
+  books: Pick<Book, "title" | "author" | "slug" | "price">[],
+  siteUrl = "https://fritzoria-web.vercel.app",
+): string {
+  if (!books.length) return "";
+  const baseUrl = siteUrl.replace(/\/+$/, "");
+  const formatIdr = (amount: number) =>
+    new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0,
+    }).format(amount);
+  const lines = books.slice(0, 20).map((book, index) => {
+    const safeTitle = book.title.replace(/\s*\u2014\s*/g, ", ");
+    const safeAuthor = book.author.replace(/\s*\u2014\s*/g, ", ");
+    return `${index + 1}. ${safeTitle} oleh ${safeAuthor} (${formatIdr(book.price)})\n${baseUrl}/buku/${book.slug}`;
+  });
+  const extra =
+    books.length > 20 ? `\n...dan ${books.length - 20} buku lainnya di ${baseUrl}/wishlist` : "";
+  return `Daftar Wishlist Buku Fritzoria:\n\n${lines.join("\n\n")}${extra}`;
+}
+
+export function buildWishlistWhatsAppUrl(
+  phone: string,
+  books: Pick<Book, "title" | "author" | "slug" | "price">[],
+  siteUrl = "https://fritzoria-web.vercel.app",
+): string {
+  if (!books.length) return buildGeneralWhatsAppUrl(phone);
+  const summary = books
+    .slice(0, 5)
+    .map((book) => `"${book.title}" (${book.author})`)
+    .join(", ");
+  const extra = books.length > 5 ? ` dan ${books.length - 5} judul lainnya` : "";
+  const baseUrl = siteUrl.replace(/\/+$/, "");
+  return buildWhatsAppUrl(
+    phone,
+    `Halo CS Fritzoria, saya ingin menanyakan ketersediaan buku di wishlist saya: ${summary}${extra}. Katalog: ${baseUrl}/katalog`,
+  );
+}

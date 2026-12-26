@@ -66,6 +66,7 @@ import type {
   StoreSettings,
 } from "@/lib/store/types";
 import {
+  buildBuyerOrderUpdateWhatsAppUrl,
   formatWhatsAppDisplay,
   SOCIAL_PLATFORMS,
 } from "@/lib/store/contact";
@@ -97,7 +98,7 @@ import {
 import { AdminSalesChart } from "./admin-charts";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
-import { SocialLinks } from './social-links';
+import { SocialLinks, WhatsAppIcon } from './social-links';
 const sections = [
   ["Ringkasan", "", LayoutDashboard],
   ["Buku & stok", "produk", BookOpen],
@@ -1441,6 +1442,35 @@ export function Admin({ section = "" }: { section?: string }) {
                     <Button variant="outline">Batalkan pesanan</Button>
                   </Confirm>
                 )}
+                {(() => {
+                  const buyerWaUrl = currentOrder.address?.phone
+                    ? buildBuyerOrderUpdateWhatsAppUrl(
+                        currentOrder.address.phone,
+                        {
+                          id: currentOrder.id,
+                          name:
+                            currentOrder.address.name || currentOrder.name,
+                          status: currentOrder.status,
+                          courier: currentOrder.courier,
+                          trackingCourier:
+                            trackingCourier || currentOrder.trackingCourier,
+                          trackingNumber:
+                            trackingNumber || currentOrder.trackingNumber,
+                        },
+                      )
+                    : "";
+                  return buyerWaUrl ? (
+                    <Button asChild variant="outline">
+                      <a
+                        href={buyerWaUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <WhatsAppIcon size={15} /> Kirim update via WhatsApp
+                      </a>
+                    </Button>
+                  ) : null;
+                })()}
               </div>
             </>
           )}

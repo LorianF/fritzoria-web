@@ -125,7 +125,7 @@ export async function POST(request: Request) {
     await enforceLiveRateLimit("xendit_live_create", userId, 20, 3600);
 
     const raw = await request.text();
-    if (raw.length > 16000) throw new PaymentLiveError("Permintaan terlalu besar.", 413);
+    if (Buffer.byteLength(raw, "utf8") > 16000) throw new PaymentLiveError("Permintaan terlalu besar.", 413);
     let body;
     try {
       body = JSON.parse(raw);

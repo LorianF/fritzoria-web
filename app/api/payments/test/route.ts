@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     const userId = await requireTestAdmin(request);
     await enforceServerRateLimit("xendit_admin_create", userId, 15, 3600);
     const raw = await request.text();
-    if (raw.length > 1024) throw new PaymentTestError("Permintaan terlalu besar.", 413);
+    if (Buffer.byteLength(raw, "utf8") > 1024) throw new PaymentTestError("Permintaan terlalu besar.", 413);
     let body;
     try { body = JSON.parse(raw); } catch { throw new PaymentTestError("Permintaan tidak valid."); }
     const payload = testPayload(userId, body?.channel, `FRTEST-${randomUUID()}`);

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Newsreader, Plus_Jakarta_Sans } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { StoreProvider } from "@/components/store/provider";
 import { SupportWidget } from "@/components/store/support";
@@ -74,6 +75,7 @@ export default function RootLayout({
           <LookInsideHost />
           <SupportWidget />
         </StoreProvider>
+        {process.env.VERCEL === "1" ? <Analytics /> : null}
       </body>
     </html>
   );

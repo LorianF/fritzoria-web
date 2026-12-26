@@ -15,6 +15,9 @@ let contact;
 let giftNote;
 let readingGoal;
 let trackRoute;
+let emailHelper;
+let liveWebhookRoute;
+let sandboxWebhookRoute;
 
 before(async () => {
   vite = await createServer({
@@ -28,6 +31,9 @@ before(async () => {
   giftNote = await vite.ssrLoadModule("/lib/store/gift-note.ts");
   readingGoal = await vite.ssrLoadModule("/lib/store/reading-goal.ts");
   trackRoute = await vite.ssrLoadModule("/app/api/orders/track/route.ts");
+  emailHelper = await vite.ssrLoadModule("/lib/notifications/email.ts");
+  liveWebhookRoute = await vite.ssrLoadModule("/app/api/payments/live-webhook/route.ts");
+  sandboxWebhookRoute = await vite.ssrLoadModule("/app/api/payments/webhook/route.ts");
 });
 
 after(async () => {
@@ -101,6 +107,102 @@ test("WhatsApp and social contact helpers normalize, sanitize, and build safe co
     184000,
   );
   assert.match(decodeURIComponent(cartWa), /2x Laut Bercerita/);
+
+  const buyerWa = contact.buildBuyerOrderUpdateWhatsAppUrl("0812-3456-7890", {
+    id: "FR-UPDATE01",
+    name: "Nadia",
+    status: "Dikirim",
+    courier: "Reguler",
+    trackingCourier: "JNE Reguler",
+    trackingNumber: "JNE123456789",
+  });
+  assert.match(buyerWa, /^https:\/\/wa\.me\/6281234567890\?text=/);
+  const decodedBuyerWa = decodeURIComponent(buyerWa);
+  assert.match(decodedBuyerWa, /Nadia/);
+  assert.match(decodedBuyerWa, /FR-UPDATE01/);
+  assert.match(decodedBuyerWa, /JNE123456789/);
+  assert.match(decodedBuyerWa, /https:\/\/fritzoria-web\.vercel\.app\/lacak/);
+  assert.equal(decodedBuyerWa.includes("\u2014"), false);
+  assert.equal(
+    contact.buildBuyerOrderUpdateWhatsAppUrl("invalid", {
+      id: "FR-UPDATE01",
+      status: "Diproses",
+    }),
+    "",
+  );
+
+  const wishShare = contact.formatWishlistShareText([laut]);
+  assert.match(wishShare, /1\. Laut Bercerita/);
+  assert.match(wishShare, /https:\/\/fritzoria-web\.vercel\.app\/buku\/laut-bercerita/);
+  assert.equal(wishShare.includes("\u2014"), false);
+  assert.equal(contact.formatWishlistShareText([]), "");
+
+  const wishWa = contact.buildWishlistWhatsAppUrl("6285349851329", [laut]);
+  assert.match(wishWa, /^https:\/\/wa\.me\/6285349851329\?text=/);
+  assert.match(decodeURIComponent(wishWa), /Laut Bercerita/);
+  assert.equal(decodeURIComponent(wishWa).includes("\u2014"), false);
+});
+
+test("transactional email helper safely no-ops without RESEND_API_KEY and sends cleanly when configured", async () => {
+  const prevKey = process.env.RESEND_API_KEY;
+  const prevFrom = process.env.EMAIL_FROM;
+  const prevFetch = globalThis.fetch;
+
+  try {
+    delete process.env.RESEND_API_KEY;
+    assert.equal(emailHelper.isEmailNotificationEnabled(), false);
+    const skipped = await emailHelper.sendTransactionalEmail(
+      emailHelper.buildWaitlistConfirmationEmail({
+        to: "reader@example.test",
+        bookTitle: "Laut Bercerita",
+        bookSlug: "laut-bercerita",
+        format: "ebook",
+      }),
+    );
+    assert.deepEqual(skipped, { sent: false, skipped: true });
+
+    process.env.RESEND_API_KEY = "re_test_key_123";
+    process.env.EMAIL_FROM = "Fritzoria <hello@fritzoria.test>";
+    assert.equal(emailHelper.isEmailNotificationEnabled(), true);
+
+    const invalidEmail = await emailHelper.sendTransactionalEmail({
+      to: "not-an-email",
+      subject: "Test",
+      text: "Hello",
+    });
+    assert.equal(invalidEmail.sent, false);
+
+    let capturedBody = null;
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.resend.com/emails");
+      assert.equal(init.headers.Authorization, "Bearer re_test_key_123");
+      capturedBody = JSON.parse(init.body);
+      return Response.json({ id: "email_123" }, { status: 200 });
+    };
+
+    const paidEmail = emailHelper.buildOrderPaidEmail({
+      to: "BUYER@EXAMPLE.TEST",
+      customerName: "Raka",
+      orderNumber: "FR-PAID999",
+      totalFormatted: "Rp110.000",
+      status: "Diproses",
+    });
+    const sent = await emailHelper.sendTransactionalEmail({
+      ...paidEmail,
+      subject: `${paidEmail.subject} \u2014 Terima kasih`,
+    });
+    assert.deepEqual(sent, { sent: true, id: "email_123" });
+    assert.equal(capturedBody.to, "buyer@example.test");
+    assert.equal(capturedBody.from, "Fritzoria <hello@fritzoria.test>");
+    assert.equal(capturedBody.subject.includes("\u2014"), false);
+    assert.match(capturedBody.text, /FR-PAID999/);
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = prevKey;
+    if (prevFrom === undefined) delete process.env.EMAIL_FROM;
+    else process.env.EMAIL_FROM = prevFrom;
+  }
 });
 
 test("encodeGiftNote and parseOrderNote roundtrip cleanly within 300-char limit", () => {
@@ -273,11 +375,94 @@ test("POST /api/orders/track enforces rate limits, contact matching, uniform 404
     const byLast4 = await call({ orderNumber: "FR-TRACK12345", contact: "7890" });
     assert.equal(byLast4.status, 200);
     assert.equal((await byLast4.json()).order.status, "Dikirim");
+
+    // Vercel edge header takes precedence over client-supplied cf-connecting-ip
+    const vercelIpRes = await trackRoute.POST(
+      new Request("http://127.0.0.1/api/orders/track", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-vercel-forwarded-for": "198.51.100.88",
+          "cf-connecting-ip": "198.51.100.1",
+        },
+        body: JSON.stringify({ orderNumber: "FR-TRACK12345", contact: "7890" }),
+      }),
+    );
+    assert.equal(vercelIpRes.status, 429);
   } finally {
     globalThis.fetch = prevFetch;
     if (prevEnv.NEXT_PUBLIC_SUPABASE_URL === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = prevEnv.NEXT_PUBLIC_SUPABASE_URL;
     if (prevEnv.SUPABASE_SERVICE_ROLE_KEY === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevEnv.SUPABASE_SERVICE_ROLE_KEY;
+  }
+});
+
+test("Xendit webhook routes enforce Cache-Control: no-store and UTF-8 byte caps", async () => {
+  const prevEnv = {
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    XENDIT_LIVE_ENABLED: process.env.XENDIT_LIVE_ENABLED,
+    XENDIT_LIVE_SECRET_KEY: process.env.XENDIT_LIVE_SECRET_KEY,
+    XENDIT_LIVE_WEBHOOK_TOKEN: process.env.XENDIT_LIVE_WEBHOOK_TOKEN,
+    XENDIT_SECRET_KEY: process.env.XENDIT_SECRET_KEY,
+    XENDIT_WEBHOOK_TOKEN: process.env.XENDIT_WEBHOOK_TOKEN,
+  };
+  try {
+    process.env.VERCEL_ENV = "preview";
+    process.env.XENDIT_LIVE_ENABLED = "true";
+    process.env.XENDIT_LIVE_SECRET_KEY = "xnd_production_test_fixture";
+    process.env.XENDIT_LIVE_WEBHOOK_TOKEN = "live_token_secret";
+    process.env.XENDIT_SECRET_KEY = "xnd_development_test_fixture";
+    process.env.XENDIT_WEBHOOK_TOKEN = "sandbox_token_secret";
+
+    // Multibyte payload: 22,000 3-byte chars = 66,000 bytes (> 64,000 byte limit, < 64,000 UTF-16 length)
+    const oversizedUtf8 = "\u20AC".repeat(22000);
+    assert.ok(oversizedUtf8.length < 64000);
+    assert.ok(Buffer.byteLength(oversizedUtf8, "utf8") > 64000);
+
+    const live401 = await liveWebhookRoute.POST(
+      new Request("http://127.0.0.1/api/payments/live-webhook", {
+        method: "POST",
+        headers: { "x-callback-token": "wrong" },
+        body: "{}",
+      }),
+    );
+    assert.equal(live401.status, 401);
+    assert.equal(live401.headers.get("cache-control"), "no-store");
+
+    const live413 = await liveWebhookRoute.POST(
+      new Request("http://127.0.0.1/api/payments/live-webhook", {
+        method: "POST",
+        headers: { "x-callback-token": "live_token_secret" },
+        body: oversizedUtf8,
+      }),
+    );
+    assert.equal(live413.status, 413);
+    assert.equal(live413.headers.get("cache-control"), "no-store");
+
+    const sandbox401 = await sandboxWebhookRoute.POST(
+      new Request("http://127.0.0.1/api/payments/webhook", {
+        method: "POST",
+        headers: { "x-callback-token": "wrong" },
+        body: "{}",
+      }),
+    );
+    assert.equal(sandbox401.status, 401);
+    assert.equal(sandbox401.headers.get("cache-control"), "no-store");
+
+    const sandbox413 = await sandboxWebhookRoute.POST(
+      new Request("http://127.0.0.1/api/payments/webhook", {
+        method: "POST",
+        headers: { "x-callback-token": "sandbox_token_secret" },
+        body: oversizedUtf8,
+      }),
+    );
+    assert.equal(sandbox413.status, 413);
+    assert.equal(sandbox413.headers.get("cache-control"), "no-store");
+  } finally {
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });

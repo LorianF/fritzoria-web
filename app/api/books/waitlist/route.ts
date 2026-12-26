@@ -1,4 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
+import {
+  buildWaitlistConfirmationEmail,
+  sendTransactionalEmail,
+} from "@/lib/notifications/email";
 import catalog from "@/lib/store/catalog.json";
 import type { Book } from "@/lib/store/types";
 import { isMissingColumnError } from "@/lib/supabase/books";
@@ -17,10 +21,12 @@ const localRateBuckets = new Map<string, { count: number; resetAt: number }>();
 const localWaitlist = new Set<string>();
 
 function extractClientKey(request: Request): string {
+  // Prefer Vercel-set edge headers over client-spoofable forwarding headers.
   const raw =
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0] ||
+    request.headers.get("x-real-ip") ||
     request.headers.get("cf-connecting-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0] ||
-    request.headers.get("x-real-ip") ||
     "anonymous";
   return raw.trim().slice(0, 100) || "anonymous";
 }
@@ -60,6 +66,7 @@ function checkLocalRateLimit(clientKey: string): Response | null {
 
 type WaitlistBookRow = {
   slug: string;
+  title?: string | null;
   stock: number;
   hidden: boolean;
   preorder: boolean;
@@ -173,13 +180,13 @@ export async function POST(request: Request) {
     try {
       const primary = await adminDb
         .from("books")
-        .select("slug,stock,hidden,preorder,ebook_price,readable")
+        .select("slug,title,stock,hidden,preorder,ebook_price,readable")
         .eq("slug", slug)
         .maybeSingle();
       if (primary.error && isMissingColumnError(primary.error)) {
         const fallback = await adminDb
           .from("books")
-          .select("slug,stock,hidden,preorder,ebook_price,reader_path")
+          .select("slug,title,stock,hidden,preorder,ebook_price,reader_path")
           .eq("slug", slug)
           .maybeSingle();
         bookResult = {
@@ -263,6 +270,15 @@ export async function POST(request: Request) {
         { status: 503, headers: NO_STORE },
       );
     }
+
+    void sendTransactionalEmail(
+      buildWaitlistConfirmationEmail({
+        to: email,
+        bookTitle: bookData.title?.trim() || slug,
+        bookSlug: slug,
+        format,
+      }),
+    );
 
     return Response.json(
       {

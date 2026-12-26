@@ -12,7 +12,6 @@
     "start": "next start",
     "test": "npm run build && node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
-    "db:generate": "drizzle-kit generate",
     "supabase:seed": "node scripts/generate-supabase-seed.mjs",
     "check:frontend": "tsc --project tsconfig.frontend.json --noEmit",
     "test:store": "node --experimental-strip-types --test tests/store-logic.test.mjs tests/admin-books.test.mjs",
@@ -24,11 +23,11 @@
     "@marsidev/react-turnstile": "^1.6.1",
     "@shadcn/react": "^0.3.0",
     "@supabase/supabase-js": "^2.116.0",
+    "@vercel/analytics": "^2.0.1",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^4.4.0",
-    "drizzle-orm": "1.0.0-rc.4",
     "embla-carousel-react": "^8.6.0",
     "input-otp": "^1.4.2",
     "lucide-react": "^1.31.0",
@@ -47,25 +46,19 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "1.60.2",
     "@electric-sql/pglite": "^0.5.8",
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "4.2.1",
     "@types/node": "22.19.19",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "@vitejs/plugin-react": "6.0.2",
-    "@vitejs/plugin-rsc": "0.5.35",
-    "drizzle-kit": "1.0.0-rc.4",
     "eslint": "9.39.4",
     "eslint-config-next": "16.3.6",
     "react-server-dom-webpack": "19.3.0",
     "tailwindcss": "4.2.1",
     "tw-animate-css": "^1.4.0",
     "typescript": "5.9.3",
-    "vinext": "1.0.0-beta.13",
-    "vite": "8.3.1",
-    "wrangler": "4.141.0"
+    "vite": "8.3.1"
   },
   "overrides": {
     "fflate": "0.7.5"

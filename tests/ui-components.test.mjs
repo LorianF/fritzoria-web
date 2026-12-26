@@ -14,7 +14,7 @@ const vite = await createServer({
   configFile: false,
   root,
   resolve: { alias: { "@": root } },
-  server: { middlewareMode: true },
+  server: { middlewareMode: true, hmr: false },
 });
 
 after(async () => {
@@ -52,6 +52,11 @@ test("emits the storefront, checkout, support and reader styles", async () => {
     ".support-wa-bar",
     ".gift-card-box",
     ".reading-goal-card",
+    ".reveal-section",
+    ".home-facts",
+    ".featured-authors",
+    ".pdp-sticky-bar",
+    ".back-to-top",
     "prefers-reduced-motion:reduce",
   ]) {
     assert.ok(css.includes(selector), `Missing production CSS: ${selector}`);

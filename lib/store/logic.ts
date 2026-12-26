@@ -56,12 +56,55 @@ export type ShippingEstimate = {
   ekspresCost: number;
   freeShipping: boolean;
   remainingForFree: number;
+  weightGrams: number;
+  billableKg: number;
+  sameDayAvailable: boolean;
+  sameDayDays?: string;
+  sameDayCost?: number;
 };
+
+const HARDCOVER_RE = /\b(hc|hardcover|hard cover|limited edition)\b/i;
+
+export function estimateBookWeightGrams(
+  book: Pick<Book, 'pages' | 'title' | 'category'>,
+): number {
+  const isHardcover = HARDCOVER_RE.test(book.title || '');
+  const baseCoverGrams = isHardcover ? 220 : 110;
+  const pages =
+    typeof book.pages === 'number' && Number.isFinite(book.pages) && book.pages > 0
+      ? book.pages
+      : 260;
+  const raw = Math.round((baseCoverGrams + pages * 1.15) / 10) * 10;
+  return Math.min(1800, Math.max(180, raw));
+}
+
+export function estimateCartWeightGrams(lines: Line[], books: Book[]): number {
+  let contentGrams = 0;
+  for (const line of lines) {
+    if (line.format !== 'fisik' || !Number.isInteger(line.qty) || line.qty < 1) continue;
+    const book = books.find((b) => b.slug === line.slug && !b.hidden);
+    if (!book) continue;
+    contentGrams += estimateBookWeightGrams(book) * line.qty;
+  }
+  if (contentGrams <= 0) return 0;
+  // Include 80 g protective kraft wrap and bubble mailer weight for physical parcels.
+  return contentGrams + 80;
+}
+
+export function formatWeight(grams: number): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(grams) ? grams : 0));
+  if (safe < 1000) return `${safe} g`;
+  const kg = Math.round((safe / 1000) * 100) / 100;
+  return `${kg.toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg`;
+}
 
 const SHIPPING_ZONES: {
   zone: string;
   regulerDays: string;
   ekspresDays: string;
+  sameDayAvailable?: boolean;
+  sameDayDays?: string;
+  sameDayCost?: number;
   keywords: RegExp;
   postalPrefixes: RegExp;
 }[] = [
@@ -69,6 +112,9 @@ const SHIPPING_ZONES: {
     zone: 'Jabodetabek',
     regulerDays: '1-2 hari kerja',
     ekspresDays: '1 hari kerja',
+    sameDayAvailable: true,
+    sameDayDays: 'Hari yang sama (pesan sebelum 14.00 WIB)',
+    sameDayCost: 45000,
     keywords: /\b(jakarta|jakpus|jaksel|jaktim|jakbar|jakut|bogor|depok|tangerang|tangsel|bekasi|serpong|bsd|cikarang|cibubur)\b/i,
     postalPrefixes: /^1[0-7]\d{3}$/,
   },
@@ -102,9 +148,15 @@ const SHIPPING_ZONES: {
   },
 ];
 
-export function estimateShippingZone(destination: string, orderSubtotal: number): ShippingEstimate {
+export function estimateShippingZone(
+  destination: string,
+  orderSubtotal: number,
+  weightGrams = 350,
+): ShippingEstimate {
   const cleaned = destination.trim();
   const safeSubtotal = Math.max(0, Math.floor(Number.isFinite(orderSubtotal) ? orderSubtotal : 0));
+  const safeWeight = Math.max(0, Math.round(Number.isFinite(weightGrams) ? weightGrams : 350));
+  const billableKg = safeWeight > 0 ? Math.max(1, Math.ceil(safeWeight / 1000)) : 0;
   const freeShipping = safeSubtotal >= 250000;
   const remainingForFree = Math.max(0, 250000 - safeSubtotal);
   const postalMatch = cleaned.match(/\b(\d{5})\b/)?.[1] || '';
@@ -115,6 +167,8 @@ export function estimateShippingZone(destination: string, orderSubtotal: number)
       (cleaned.length >= 2 && z.keywords.test(cleaned)),
   );
 
+  const sameDayAvailable = Boolean(matched?.sameDayAvailable);
+
   return {
     zone: matched?.zone || 'Seluruh Indonesia',
     regulerDays: matched?.regulerDays || '2-5 hari kerja',
@@ -123,6 +177,15 @@ export function estimateShippingZone(destination: string, orderSubtotal: number)
     ekspresCost: freeShipping ? 0 : 30000,
     freeShipping,
     remainingForFree,
+    weightGrams: safeWeight,
+    billableKg,
+    sameDayAvailable,
+    ...(sameDayAvailable
+      ? {
+          sameDayDays: matched?.sameDayDays,
+          sameDayCost: freeShipping ? 0 : matched?.sameDayCost,
+        }
+      : {}),
   };
 }
 

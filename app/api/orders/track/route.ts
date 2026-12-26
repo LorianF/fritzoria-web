@@ -24,10 +24,12 @@ const timedFetch: typeof fetch = (input, init) =>
   });
 
 function extractClientKey(request: Request): string {
+  // Prefer Vercel-set edge headers over client-spoofable forwarding headers.
   const raw =
+    request.headers.get("x-vercel-forwarded-for")?.split(",")[0] ||
+    request.headers.get("x-real-ip") ||
     request.headers.get("cf-connecting-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0] ||
-    request.headers.get("x-real-ip") ||
     "anonymous";
   return raw.trim().slice(0, 100) || "anonymous";
 }

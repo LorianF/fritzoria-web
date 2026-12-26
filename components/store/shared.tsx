@@ -38,6 +38,7 @@ import { Empty } from "@/components/ui/empty";
 import { useStore } from "./provider";
 import { ReadingBadge } from "./reading-badge";
 import { CartDrawer } from "./cart-drawer";
+import { BackToTop } from "./back-to-top";
 import { SocialLinks, WhatsAppIcon } from "./social-links";
 import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
 import {
@@ -476,7 +477,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [focused, setFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [scrolled, setScrolled] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     const initialRecent = readRecentSearches();
@@ -565,7 +574,10 @@ export function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="skip-link">
         Langsung ke konten
       </a>
-      <header className={`site-header${isCheckout ? " checkout-header" : ""}`}>
+      <header
+        className={`site-header${isCheckout ? " checkout-header" : ""}`}
+        data-scrolled={scrolled ? "true" : undefined}
+      >
         <div className="wrap main-header">
           {!isCheckout && <Sheet>
             <SheetTrigger asChild>
@@ -928,6 +940,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </footer>
+      <BackToTop />
     </>
   );
 }

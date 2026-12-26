@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     await enforceServerRateLimit("xendit_customer_create", userId, 20, 3600);
     const db = sandboxDatabase();
     const raw = await request.text();
-    if (raw.length>16000) throw new PaymentTestError("Permintaan terlalu besar.",413);
+    if (Buffer.byteLength(raw, "utf8") > 16000) throw new PaymentTestError("Permintaan terlalu besar.", 413);
     let body;
     try { body=JSON.parse(raw); } catch { throw new PaymentTestError("Permintaan tidak valid."); }
     if (!body || !uuid.test(body.key) || !TEST_CHANNELS.includes(body.channel)) throw new PaymentTestError("Metode atau referensi simulasi tidak valid.");

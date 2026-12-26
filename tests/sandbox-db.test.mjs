@@ -20,6 +20,14 @@ test('customer sandbox: RLS, reservations, expiry, replay, and sticky settlement
    insert into books values('uji',2,100000,false,false);`);
   await db.exec(await readFile(new URL('../supabase/migrations/20260911092022_simulation_orders.sql',import.meta.url),'utf8'));
   await db.exec(await readFile(new URL('../supabase/migrations/20260923111051_customer_sandbox_payments.sql',import.meta.url),'utf8'));
+  const rlsHygieneSql=await readFile(new URL('../supabase/migrations/202612260001_phase5_rls_hygiene.sql',import.meta.url),'utf8');
+  await db.exec(rlsHygieneSql);
+  await db.exec(rlsHygieneSql);
+  const policies=await db.query("select tablename,policyname from pg_policies where schemaname='public' and tablename in ('sandbox_payment_events','sandbox_stock_holds') order by tablename");
+  assert.deepEqual(policies.rows,[
+   {tablename:'sandbox_payment_events',policyname:'sandbox_payment_events_deny_client'},
+   {tablename:'sandbox_stock_holds',policyname:'sandbox_stock_holds_deny_client'},
+  ]);
   const items=JSON.stringify([{slug:'uji',title:'Uji',quantity:2,unit_price:100000}]);
   const reserve=(key=id,user=buyer)=>db.query('select reserve_sandbox_order($1,$2,$3,$4,$5::jsonb,$6,$7,$8) as r',[key,user,'DANA','Reguler',items,200000,18000,218000]);
   await db.exec('set role service_role');

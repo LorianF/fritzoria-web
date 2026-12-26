@@ -17,6 +17,8 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { encodeGiftNote } from "@/lib/store/gift-note";
 import {
   cartError,
+  estimateCartWeightGrams,
+  formatWeight,
   isEbookPurchasable,
   isVoucherAvailable,
   isVoucherExpired,
@@ -119,6 +121,7 @@ export function LiveCheckout({
     ? state.vouchers.find((v) => v.code === appliedCode.toUpperCase())
     : undefined;
   const total = totals(state.cart, books, activeVoucher, courier);
+  const cartWeightGrams = estimateCartWeightGrams(state.cart, books);
   const selectedMethod = liveMethods.find((m) => m.value === channel) || liveMethods[0];
 
   const invalid =
@@ -656,6 +659,12 @@ export function LiveCheckout({
               <dt>Pengiriman</dt>
               <dd>{total.shipping ? money(total.shipping) : "Gratis"}</dd>
             </div>
+            {total.physical && cartWeightGrams > 0 && (
+              <div>
+                <dt>Estimasi berat</dt>
+                <dd>±{formatWeight(cartWeightGrams)}</dd>
+              </div>
+            )}
             <div>
               <dt>Biaya admin Xendit</dt>
               <dd>Rp0</dd>

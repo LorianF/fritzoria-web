@@ -46,7 +46,7 @@ before(async () => {
     configFile: false,
     root,
     resolve: { alias: { "@": root } },
-    server: { middlewareMode: true },
+    server: { middlewareMode: true, hmr: false },
   });
   readingMeta = await vite.ssrLoadModule("/lib/store/reading-meta.ts");
   ({

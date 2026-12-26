@@ -15,6 +15,22 @@ test("production HTML includes Fritzoria metadata without a development marker",
     }
     assert.ok(response, "Production server did not start");
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-powered-by"), null);
+    assert.equal(
+      response.headers.get("strict-transport-security"),
+      "max-age=63072000; includeSubDomains; preload",
+    );
+    assert.equal(
+      response.headers.get("cross-origin-opener-policy"),
+      "same-origin-allow-popups",
+    );
+    assert.equal(response.headers.get("x-dns-prefetch-control"), "off");
+    assert.equal(response.headers.get("x-permitted-cross-domain-policies"), "none");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+    const csp = response.headers.get("content-security-policy") || "";
+    assert.match(csp, /https:\/\/va\.vercel-scripts\.com/);
+    assert.match(csp, /https:\/\/vitals\.vercel-insights\.com/);
     const html = await response.text();
     assert.match(html, /<title>Fritzoria/);
     assert.doesNotMatch(html, /name="codex-preview"/);

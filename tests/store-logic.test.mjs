@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
-import {totals,cartError,validISBN,ratingFor,available,isEbookPurchasable,isEbookComingSoon,estimateShippingZone,suggestFreeShippingFillers} from '../lib/store/logic.ts';
+import {totals,cartError,validISBN,ratingFor,available,isEbookPurchasable,isEbookComingSoon,estimateBookWeightGrams,estimateCartWeightGrams,formatWeight,estimateShippingZone,suggestFreeShippingFillers} from '../lib/store/logic.ts';
 const catalog=JSON.parse(fs.readFileSync(new URL('../lib/store/catalog.json',import.meta.url),'utf8'));
 const book=catalog.find(b=>b.slug==='laut-bercerita');
 const voucher={code:'BACA10',percent:10,max:30000,min:150000,active:true};
@@ -39,15 +39,33 @@ test('reader contains all 61 chapters and full text license',()=>{
  assert.equal(new Set(pages.map(p=>p.chapter)).size,61);assert.ok(pages.length>300);
  assert.match(fs.readFileSync(new URL('../public/reader/pride-and-prejudice.txt',import.meta.url),'utf8'),/PROJECT GUTENBERG/);
 });
-test('estimateShippingZone resolves Indonesian zones, postal codes, and free-shipping threshold',()=>{
- const jkt=estimateShippingZone('Jakarta Selatan',100000);
+test('estimateShippingZone resolves Indonesian zones, postal codes, weight tiers, and free-shipping threshold',()=>{
+ const jkt=estimateShippingZone('Jakarta Selatan',100000,1250);
  assert.equal(jkt.zone,'Jabodetabek');assert.equal(jkt.regulerDays,'1-2 hari kerja');assert.equal(jkt.regulerCost,18000);assert.equal(jkt.ekspresCost,30000);assert.equal(jkt.freeShipping,false);assert.equal(jkt.remainingForFree,150000);
- const bdg=estimateShippingZone('40115',260000);
- assert.equal(bdg.zone,'Pulau Jawa');assert.equal(bdg.regulerCost,0);assert.equal(bdg.ekspresCost,0);assert.equal(bdg.freeShipping,true);assert.equal(bdg.remainingForFree,0);
+ assert.equal(jkt.weightGrams,1250);assert.equal(jkt.billableKg,2);assert.equal(jkt.sameDayAvailable,true);assert.equal(jkt.sameDayCost,45000);assert.ok(jkt.sameDayDays);
+ const bdg=estimateShippingZone('40115',260000,600);
+ assert.equal(bdg.zone,'Pulau Jawa');assert.equal(bdg.regulerCost,0);assert.equal(bdg.ekspresCost,0);assert.equal(bdg.freeShipping,true);assert.equal(bdg.remainingForFree,0);assert.equal(bdg.billableKg,1);assert.equal(bdg.sameDayAvailable,false);
+ assert.equal(estimateShippingZone('Jakarta Pusat',260000,450).sameDayCost,0);
  assert.equal(estimateShippingZone('Denpasar',100000).zone,'Sumatra, Bali & NTB');
  assert.equal(estimateShippingZone('Makassar',100000).zone,'Kalimantan & Sulawesi');
  assert.equal(estimateShippingZone('Jayapura',100000).zone,'Maluku, NTT & Papua');
  assert.equal(estimateShippingZone('',100000).zone,'Seluruh Indonesia');
+});
+test('estimateBookWeightGrams, estimateCartWeightGrams, and formatWeight compute realistic parcel weights',()=>{
+ const paperbackWeight=estimateBookWeightGrams({title:'Laut Bercerita',pages:394,category:'Fiksi'});
+ const hardcoverWeight=estimateBookWeightGrams({title:'Cantik Itu Luka (HC Limited Edition)',pages:500,category:'Fiksi'});
+ assert.ok(paperbackWeight>=500&&paperbackWeight<=600);
+ assert.ok(hardcoverWeight>paperbackWeight+150);
+ assert.equal(estimateBookWeightGrams({title:'Tipis',pages:10,category:'Fiksi'}),180);
+ assert.equal(estimateBookWeightGrams({title:'Ensiklopedia HC',pages:2000,category:'Sejarah'}),1800);
+ assert.equal(estimateCartWeightGrams([{slug:book.slug,format:'ebook',qty:1}],catalog),0);
+ const singleCart=estimateCartWeightGrams([{slug:book.slug,format:'fisik',qty:1}],catalog);
+ assert.equal(singleCart,estimateBookWeightGrams(book)+80);
+ const mixedCart=estimateCartWeightGrams([{slug:book.slug,format:'fisik',qty:2},{slug:book.slug,format:'ebook',qty:1}],catalog);
+ assert.equal(mixedCart,estimateBookWeightGrams(book)*2+80);
+ assert.equal(formatWeight(450),'450 g');
+ assert.equal(formatWeight(1000),'1 kg');
+ assert.equal(formatWeight(1250),'1,25 kg');
 });
 test('suggestFreeShippingFillers picks non-cart in-stock books near remaining gap',()=>{
  assert.deepEqual(suggestFreeShippingFillers(catalog,[],0,3),[]);

@@ -504,3 +504,81 @@ test("end-to-end guest journey: mood curator, search, filters, look inside, wish
   assert.deepEqual(server5xx, []);
   await context.close();
 });
+
+test("Phase 5 motion, reduced-motion guard, collision-free overlays, /penulis, weight shipping & /wishlist share", async () => {
+  const context = await openGuestContext();
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { consoleErrors, pageErrors, server5xx } = attachTelemetry(page);
+
+  // 1. Homepage: hero LCP never hidden, home-facts & featured-authors render, scroll reveals & Back-to-Top clear Chat CS
+  await page.goto(`${base}/`);
+  await page.locator(".home-hero h1").waitFor();
+  await page.locator(".home-facts").waitFor();
+  await page.locator(".featured-authors").waitFor();
+
+  const heroOpacity = await page.evaluate(() =>
+    getComputedStyle(document.querySelector(".home-hero")).opacity,
+  );
+  assert.equal(heroOpacity, "1", "Above-the-fold hero must never start opacity 0");
+
+  await page.evaluate(() => window.scrollTo(0, 1400));
+  await page.locator(".back-to-top.visible").waitFor();
+  const overlayCollision = await page.evaluate(() => {
+    const btt = document.querySelector(".back-to-top.visible")?.getBoundingClientRect();
+    const chat = document.querySelector(".support-widget")?.getBoundingClientRect();
+    if (!btt || !chat) return false;
+    return !(
+      btt.right <= chat.left ||
+      btt.left >= chat.right ||
+      btt.bottom <= chat.top ||
+      btt.top >= chat.bottom
+    );
+  });
+  assert.equal(overlayCollision, false, ".back-to-top must not overlap .support-widget");
+
+  // 2. Reduced-motion mode keeps every reveal section immediately visible
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${base}/`);
+  await page.locator(".home-hero h1").waitFor();
+  const hiddenInReducedMotion = await page.evaluate(() =>
+    [...document.querySelectorAll(".reveal-section")].filter(
+      (el) => Number(getComputedStyle(el).opacity) < 0.99,
+    ).length,
+  );
+  assert.equal(hiddenInReducedMotion, 0, "All reveal sections must stay opacity 1 under prefers-reduced-motion");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  // 3. PDP: transparent weight estimate + sticky buy bar appears when scrolled past purchase box
+  await page.goto(`${base}/buku/laut-bercerita`);
+  await page.locator("main h1").waitFor();
+  await page.getByText(/Estimasi berat/i).first().waitFor();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.locator(".pdp-sticky-bar.visible").waitFor();
+
+  // Save to wishlist and verify /wishlist share actions
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole("button", { name: /Simpan ke wishlist/i }).click();
+  await page.goto(`${base}/wishlist`);
+  await page.getByRole("button", { name: /Salin daftar wishlist/i }).waitFor();
+  await page.getByRole("link", { name: /Tanya wishlist via WhatsApp/i }).waitFor();
+
+  // 4. /penulis directory: cover thumbnails & zero overflow on desktop and mobile
+  await page.goto(`${base}/penulis`);
+  await page.locator("main h1").waitFor();
+  for (const vp of [
+    { width: 1440, height: 900 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(vp);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    assert.equal(overflow, false, `Horizontal overflow on /penulis (${vp.width}px)`);
+  }
+
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(server5xx, []);
+  await context.close();
+});

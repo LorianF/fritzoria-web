@@ -21,6 +21,8 @@ import {
   money,
   unit,
   cartError,
+  estimateCartWeightGrams,
+  formatWeight,
   voucherUsable,
   isVoucherExpired,
   isVoucherAvailable,
@@ -85,6 +87,7 @@ function GuestSimulationCheckout() {
     ? state.vouchers.find((v) => v.code === appliedCode.toUpperCase())
     : undefined;
   const total = totals(state.cart, books, activeVoucher, courier);
+  const cartWeightGrams = estimateCartWeightGrams(state.cart, books);
   const invalid =
     cartError(state.cart, books) ||
     (state.cart.some((l) => books.find((b) => b.slug === l.slug)?.preorder)
@@ -584,6 +587,12 @@ function GuestSimulationCheckout() {
               <dt>Pengiriman</dt>
               <dd>{total.shipping ? money(total.shipping) : "Gratis"}</dd>
             </div>
+            {total.physical && cartWeightGrams > 0 && (
+              <div>
+                <dt>Estimasi berat</dt>
+                <dd>±{formatWeight(cartWeightGrams)}</dd>
+              </div>
+            )}
             <div className="grand">
               <dt>Total</dt>
               <dd>{money(total.total)}</dd>
@@ -671,6 +680,7 @@ export function Checkout({
     ? state.vouchers.find((v) => v.code === appliedCode.toUpperCase())
     : undefined;
   const total = totals(state.cart, books, activeVoucher, courier);
+  const cartWeightGrams = estimateCartWeightGrams(state.cart, books);
 
   const invalid =
     cartError(state.cart, books) ||
@@ -1186,6 +1196,12 @@ export function Checkout({
               <dt>Pengiriman</dt>
               <dd>{total.shipping ? money(total.shipping) : "Gratis"}</dd>
             </div>
+            {total.physical && cartWeightGrams > 0 && (
+              <div>
+                <dt>Estimasi berat</dt>
+                <dd>±{formatWeight(cartWeightGrams)}</dd>
+              </div>
+            )}
             <div className="grand">
               <dt>Total</dt>
               <dd>{money(total.total)}</dd>
