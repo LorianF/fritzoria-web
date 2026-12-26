@@ -123,7 +123,7 @@ export function MoodCurator({
       </div>
 
       {picks.length > 0 ? (
-        <div className="mood-grid">
+        <div className="mood-grid mood-grid-enter" key={`${mood}-${duration}`}>
           {picks.map((book) => {
             const firstMood = getBookMoods(book)[0];
             const moodLabel =

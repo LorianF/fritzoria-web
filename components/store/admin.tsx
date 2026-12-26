@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import NextImage from "next/image";
+import dynamic from "next/dynamic";
 import { useState, useRef, useEffect, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
@@ -95,10 +96,14 @@ import {
   subscribersToCsv,
   waitlistToCsv,
 } from "@/lib/store/admin-analytics";
-import { AdminSalesChart } from "./admin-charts";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
 import { SocialLinks, WhatsAppIcon } from './social-links';
+
+const AdminSalesChart = dynamic(
+  () => import("./admin-charts").then((m) => m.AdminSalesChart),
+  { ssr: false },
+);
 const sections = [
   ["Ringkasan", "", LayoutDashboard],
   ["Buku & stok", "produk", BookOpen],

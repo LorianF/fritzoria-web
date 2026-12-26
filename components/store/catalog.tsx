@@ -58,8 +58,10 @@ import {
 import type { Format, ReadingMoodId } from "@/lib/store/types";
 import {
   READING_MOODS,
+  buildHeroShowcaseData,
   filterCatalogByDuration,
   getBookMoods,
+  getCategorySummaries,
   getCuratedBundleOffer,
   getPairedBooks,
   getReadingEstimate,
@@ -67,6 +69,10 @@ import {
 import { ReadingBadge } from "./reading-badge";
 import { MoodCurator } from "./mood-curator";
 import { Reveal } from "./reveal";
+import { HeroSlideshow } from "./hero-slideshow";
+import { BookCarousel } from "./book-carousel";
+import { TiltBook } from "./tilt-book";
+import { ReaderPreviewSection } from "./reader-preview-card";
 import { WhatsAppIcon } from "./social-links";
 import {
   buildBookWhatsAppUrl,
@@ -105,53 +111,38 @@ export function Home() {
       .filter((c) => !HOME_CATEGORIES.includes(c))
       .sort((a, b) => a.localeCompare(b, "id")),
   ];
-  const spotlight = live.find((b) => b.slug === "laut-bercerita") || live[0];
-  const heroPool = spotlight
-    ? live.filter((b) => b.slug !== spotlight.slug)
-    : live;
-  const featuredPool = heroPool.filter((b) => b.featured);
-  const localFeatured = featuredPool.filter((b) =>
-    b.cover.startsWith("/covers/"),
+  const categorySummaries = getCategorySummaries(
+    live,
+    homeCategories.length ? homeCategories : HOME_CATEGORIES,
   );
-  const localHero = heroPool.filter(
-    (b) => b.cover.startsWith("/covers/") && !localFeatured.includes(b),
-  );
-  const heroCandidates = [
-    ...localFeatured,
-    ...localHero,
-    ...featuredPool.filter((b) => !localFeatured.includes(b)),
-    ...heroPool.filter(
-      (b) => !localFeatured.includes(b) && !localHero.includes(b) && !featuredPool.includes(b),
-    ),
-  ];
-  const heroBooks = heroCandidates.slice(0, 3);
-  const heroSlugs = new Set([
-    ...heroBooks.map((b) => b.slug),
+  const showcase = buildHeroShowcaseData(live, state.vouchers);
+  const spotlight = showcase.spotlightBook;
+  const heroSlugs = new Set<string>([
+    ...(showcase.leadBook ? [showcase.leadBook.slug] : []),
+    ...showcase.curatedTrio.map((b) => b.slug),
     ...(spotlight ? [spotlight.slug] : []),
   ]);
-  const curatedCandidates = featuredPool.filter((b) => !heroSlugs.has(b.slug));
-  const curated = (
-    curatedCandidates.length >= 6
-      ? curatedCandidates
-      : [
-          ...curatedCandidates,
-          ...live.filter(
-            (b) => !heroSlugs.has(b.slug) && !curatedCandidates.includes(b),
-          ),
-        ]
-  ).slice(0, 6);
+  const featuredPool = live.filter((b) => b.featured && !heroSlugs.has(b.slug));
+  const curated = [
+    ...featuredPool,
+    ...live.filter((b) => !heroSlugs.has(b.slug) && !featuredPool.includes(b)),
+  ].slice(0, 10);
   const curatedSlugs = new Set([...heroSlugs, ...curated.map((b) => b.slug)]);
-  const newest = [...live]
+  const newestPool = [...live]
     .sort((a, b) => b.added - a.added)
-    .filter((b) => !curatedSlugs.has(b.slug))
-    .slice(0, 6);
+    .filter((b) => !curatedSlugs.has(b.slug));
+  const newest = (
+    newestPool.length >= 6 ? newestPool : [...live].sort((a, b) => b.added - a.added)
+  ).slice(0, 10);
   const shownSlugs = new Set([...curatedSlugs, ...newest.map((b) => b.slug)]);
-  const fiction = live
-    .filter(
-      (b) =>
-        /Novel|Sastra|Fiksi|Manga/.test(b.category) && !shownSlugs.has(b.slug),
-    )
-    .slice(0, 6);
+  const fictionPool = live.filter(
+    (b) => /Novel|Sastra|Fiksi|Manga/.test(b.category) && !shownSlugs.has(b.slug),
+  );
+  const fiction = (
+    fictionPool.length >= 6
+      ? fictionPool
+      : live.filter((b) => /Novel|Sastra|Fiksi|Manga/.test(b.category))
+  ).slice(0, 10);
   const recentlyViewed = state.seen
     .map((slug) => live.find((b) => b.slug === slug))
     .filter((b): b is (typeof live)[number] => Boolean(b))
@@ -176,221 +167,219 @@ export function Home() {
     .slice(0, 4);
 
   return (
-    <div className="wrap">
-      <section className="home-hero">
-        <div className="hero-copy">
-          <h1>{state.banner}</h1>
-          <p>
-            Buku fisik dari penerbit Indonesia dan terjemahan, ditambah e-book
-            yang bisa langsung dibuka di reader.
-          </p>
-          <div className="button-row hero-actions">
-            <Go href="/katalog">Lihat katalog</Go>
-            <Go href="/baca/pride-and-prejudice" outline>
-              Baca klasik gratis
-            </Go>
-          </div>
+    <div className="home-bands">
+      {/* Band 1: Full-bleed Deep Clothbound Navy Hero Slideshow */}
+      <HeroSlideshow
+        banner={state.banner}
+        liveCount={live.length}
+        showcase={showcase}
+        onPreview={openPreview}
+      />
+
+      {/* Band 2 & 3: Crisp White Facts Strip, Visual Category Cards & Embla Curated Carousel */}
+      <div className="wrap">
+        <div className="home-facts" aria-label="Ringkasan layanan Fritzoria">
+          <span>
+            <strong>{live.length}</strong> judul terkurasi
+          </span>
+          <span>
+            <strong>{homeCategories.length}</strong> kategori
+          </span>
+          <span>
+            Gratis ongkir mulai <strong>Rp250.000</strong>
+          </span>
+          <span>COD & pembayaran online Xendit</span>
+          <a
+            href={buildGeneralWhatsAppUrl(state.settings.whatsapp)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            WhatsApp CS {formatWhatsAppDisplay(state.settings.whatsapp)}
+          </a>
         </div>
-        <div className="hero-shelf" aria-label="Buku pilihan">
-          {heroBooks.map((b) => (
+
+        <nav className="category-rail" aria-label="Kategori buku">
+          {categorySummaries.map((item) => (
             <Link
-              href={`/buku/${b.slug}`}
-              key={b.slug}
-              className="hero-book-item"
+              key={item.name}
+              href={`/katalog?kategori=${encodeURIComponent(item.name)}`}
+              className="category-card"
             >
-              <div className="hero-book-frame">
-                <Cover book={b} priority />
-              </div>
-              <strong className="hero-book-title">{b.title}</strong>
-              <span className="hero-book-author">{b.author}</span>
+              <span className="category-card-name">{item.name}</span>
+              <span className="category-card-count">{item.count} judul</span>
             </Link>
           ))}
-        </div>
-      </section>
+        </nav>
 
-      <div className="home-facts" aria-label="Ringkasan layanan Fritzoria">
-        <span>
-          <strong>{live.length}</strong> judul terkurasi
-        </span>
-        <span>
-          <strong>{homeCategories.length}</strong> kategori
-        </span>
-        <span>
-          Gratis ongkir mulai <strong>Rp250.000</strong>
-        </span>
-        <span>COD & pembayaran online Xendit</span>
-        <a
-          href={buildGeneralWhatsAppUrl(state.settings.whatsapp)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          WhatsApp CS {formatWhatsAppDisplay(state.settings.whatsapp)}
-        </a>
+        <Reveal>
+          <BookCarousel
+            title="Pilihan minggu ini"
+            subtitle="Geser untuk menelusuri bacaan pilihan redaksi"
+            books={curated}
+            href="/katalog?koleksi=pilihan"
+          />
+        </Reveal>
       </div>
 
-      <nav className="category-rail" aria-label="Kategori buku">
-        {(homeCategories.length ? homeCategories : HOME_CATEGORIES).map((c) => (
-          <Link key={c} href={`/katalog?kategori=${encodeURIComponent(c)}`}>
-            {c}
-          </Link>
-        ))}
-      </nav>
-
-      <Reveal stagger>
-        <Collection
-          title="Pilihan minggu ini"
-          books={curated}
-          href="/katalog?koleksi=pilihan"
-        />
-      </Reveal>
-
+      {/* Band 4: Full-bleed Deep Navy Editorial Spotlight Spread */}
       {spotlight && (
         <Reveal>
-          <section className="spotlight-spread" aria-label={`Sorotan: ${spotlight.title}`}>
-            <Link className="spotlight-cover" href={`/buku/${spotlight.slug}`}>
-              <Cover book={spotlight} />
-            </Link>
-            <div className="spotlight-body">
-              <p className="spotlight-meta">
-                {spotlight.category} · {spotlight.author}
-              </p>
-              <h2>{spotlight.title}</h2>
-              <p className="spotlight-summary">{spotlight.summary}</p>
-              <div className="spotlight-foot">
-                <strong className="spotlight-price">{money(spotlight.price)}</strong>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => openPreview(spotlight)}
-                >
-                  <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan Halaman Pertama
-                </Button>
-                <Go href={`/buku/${spotlight.slug}`} outline>
-                  Lihat buku
-                </Go>
-              </div>
-            </div>
-          </section>
-        </Reveal>
-      )}
-
-      <Reveal>
-        <MoodCurator books={live} onPreview={openPreview} />
-      </Reveal>
-
-      <Reveal stagger>
-        <Collection
-          title="Baru masuk katalog"
-          books={newest.length ? newest : [...live].sort((a, b) => b.added - a.added)}
-          href="/katalog?urut=baru"
-        />
-      </Reveal>
-
-      {authorGroups.length > 0 && (
-        <Reveal>
-          <section className="featured-authors" aria-label="Sorotan penulis">
-            <div className="section-head">
-              <div>
-                <h2>Sorotan penulis</h2>
-                <p className="section-sub">
-                  Telusuri karya pilihan berdasarkan penulis di katalog Fritzoria
-                </p>
-              </div>
-              <Link href="/penulis" className="text-link">
-                Semua penulis
-              </Link>
-            </div>
-            <div className="featured-authors-grid">
-              {authorGroups.map((group) => (
-                <Link
-                  key={group.name}
-                  href={`/penulis/${encodeURIComponent(group.name)}`}
-                  className="featured-author-card"
-                >
-                  <div className="author-card-covers" aria-hidden="true">
-                    {group.books.slice(0, 2).map((book) => (
-                      <Cover key={book.slug} book={book} />
-                    ))}
+          <div className="band-navy">
+            <div className="wrap">
+              <section
+                className="spotlight-spread"
+                aria-label={`Sorotan: ${spotlight.title}`}
+              >
+                <TiltBook className="spotlight-tilt">
+                  <Link
+                    className="spotlight-cover"
+                    href={`/buku/${spotlight.slug}`}
+                  >
+                    <Cover book={spotlight} />
+                  </Link>
+                </TiltBook>
+                <div className="spotlight-body">
+                  <p className="spotlight-meta">
+                    Sorotan editor · {spotlight.category} · {spotlight.author}
+                  </p>
+                  <h2>{spotlight.title}</h2>
+                  {showcase.spotlightQuote && (
+                    <blockquote className="spotlight-quote">
+                      &ldquo;{showcase.spotlightQuote}&rdquo;
+                    </blockquote>
+                  )}
+                  <p className="spotlight-summary">{spotlight.summary}</p>
+                  <div className="spotlight-foot">
+                    <strong className="spotlight-price">
+                      {money(spotlight.price)}
+                    </strong>
+                    <Link
+                      href={`/buku/${spotlight.slug}`}
+                      className="spotlight-cta-primary"
+                    >
+                      Lihat buku
+                    </Link>
+                    <button
+                      type="button"
+                      className="spotlight-cta-secondary"
+                      onClick={() => openPreview(spotlight)}
+                    >
+                      <BookOpen size={16} aria-hidden="true" /> Baca Cuplikan
+                      Halaman Pertama
+                    </button>
                   </div>
-                  <div className="featured-author-meta">
-                    <h3>{group.name}</h3>
-                    <p>{group.books.length} judul di katalog</p>
-                    {group.category && (
-                      <span className="featured-author-genre">
-                        {group.category}
-                      </span>
-                    )}
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </section>
-        </Reveal>
-      )}
-
-      <Reveal>
-        <section className="reader-feature" aria-label="Bacaan digital">
-          <div className="reader-feature-main">
-            <h2>Baca langsung di browser</h2>
-            <p>
-              Edisi lengkap <em>Pride and Prejudice</em> karya Jane Austen (61 bab)
-              tersedia gratis tanpa perlu mendaftar. Progres halaman, ukuran
-              huruf, tema kertas atau gelap, dan bookmark tersimpan otomatis.
-            </p>
-            <div className="button-row">
-              <Go href="/baca/pride-and-prejudice">Baca Pride and Prejudice</Go>
-              <Link href="/rak-digital" className="text-link">
-                Buka rak digital
-              </Link>
+                </div>
+              </section>
             </div>
           </div>
-          <dl className="reader-feature-specs">
-            <div>
-              <dt>Gratis dibaca</dt>
-              <dd>Pride and Prejudice, teks penuh</dd>
-            </div>
-            <div>
-              <dt>Mode baca</dt>
-              <dd>Putih, kertas hangat, atau gelap</dd>
-            </div>
-            <div>
-              <dt>Sinkron akun</dt>
-              <dd>Halaman terakhir dan bookmark</dd>
-            </div>
-          </dl>
-        </section>
-      </Reveal>
-
-      <Reveal stagger>
-        <Collection
-          title="Fiksi dan sastra"
-          books={fiction}
-          href="/katalog?kategori=Sastra"
-        />
-      </Reveal>
-
-      {recentlyViewed.length > 0 && (
-        <Reveal stagger>
-          <section className="collection" aria-label="Baru saja kamu lihat">
-            <div className="section-head">
-              <div>
-                <h2>Baru saja kamu lihat</h2>
-              </div>
-              <button
-                type="button"
-                className="text-link"
-                onClick={() => update((s) => ({ ...s, seen: [] }))}
-              >
-                Hapus riwayat
-              </button>
-            </div>
-            <Grid books={recentlyViewed} />
-          </section>
         </Reveal>
       )}
 
+      {/* Band 5: Full-bleed Cool Porcelain Mood Curator */}
       <Reveal>
-        <section className="home-bulletin" aria-labelledby="home-bulletin-title">
+        <div className="band-porcelain">
+          <div className="wrap">
+            <MoodCurator books={live} onPreview={openPreview} />
+          </div>
+        </div>
+      </Reveal>
+
+      {/* Band 6, 7 & 8: New Arrivals Carousel, Featured Authors, Interactive Reader Preview & Bulletin */}
+      <div className="wrap home-lower">
+        <Reveal>
+          <BookCarousel
+            title="Baru masuk katalog"
+            subtitle="Judul terbaru yang baru tiba di rak Fritzoria"
+            books={newest}
+            href="/katalog?urut=baru"
+          />
+        </Reveal>
+
+        {authorGroups.length > 0 && (
+          <Reveal>
+            <section className="featured-authors" aria-label="Sorotan penulis">
+              <div className="section-head">
+                <div>
+                  <h2>Sorotan penulis</h2>
+                  <p className="section-sub">
+                    Telusuri karya pilihan berdasarkan penulis di katalog
+                    Fritzoria
+                  </p>
+                </div>
+                <Link href="/penulis" className="text-link">
+                  Semua penulis
+                </Link>
+              </div>
+              <div className="featured-authors-grid">
+                {authorGroups.map((group) => (
+                  <Link
+                    key={group.name}
+                    href={`/penulis/${encodeURIComponent(group.name)}`}
+                    className="featured-author-card"
+                  >
+                    <div className="author-card-covers author-fanned" aria-hidden="true">
+                      {group.books.slice(0, 2).map((book) => (
+                        <Cover key={book.slug} book={book} />
+                      ))}
+                    </div>
+                    <div className="featured-author-meta">
+                      <h3>{group.name}</h3>
+                      <p>{group.books.length} judul di katalog</p>
+                      {group.category && (
+                        <span className="featured-author-genre">
+                          {group.category}
+                        </span>
+                      )}
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </section>
+          </Reveal>
+        )}
+
+        <Reveal>
+          <ReaderPreviewSection
+            excerpt={
+              showcase.freeClassicExcerpt?.pages[0]?.split(/\n\s*\n/)[0]
+            }
+          />
+        </Reveal>
+
+        <Reveal>
+          <BookCarousel
+            title="Fiksi dan sastra"
+            subtitle="Novel Indonesia, sastra dunia, dan komik pilihan"
+            books={fiction}
+            href="/katalog?kategori=Sastra"
+          />
+        </Reveal>
+
+        {recentlyViewed.length > 0 && (
+          <Reveal stagger>
+            <section className="collection" aria-label="Baru saja kamu lihat">
+              <div className="section-head">
+                <div>
+                  <h2>Baru saja kamu lihat</h2>
+                </div>
+                <button
+                  type="button"
+                  className="text-link"
+                  onClick={() => update((s) => ({ ...s, seen: [] }))}
+                >
+                  Hapus riwayat
+                </button>
+              </div>
+              <Grid books={recentlyViewed} />
+            </section>
+          </Reveal>
+        )}
+
+        <Reveal>
+          <section
+            className="home-bulletin"
+            aria-labelledby="home-bulletin-title"
+          >
         <div>
           <h2 id="home-bulletin-title">Buletin Rak Baru</h2>
           <p>
@@ -463,7 +452,7 @@ export function Home() {
         </form>
       </section>
       </Reveal>
-
+      </div>
     </div>
   );
 }

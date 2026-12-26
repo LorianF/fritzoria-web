@@ -54,6 +54,19 @@ test("production HTML includes Fritzoria metadata without a development marker",
     assert.equal(ogRes.status, 200);
     assert.match(ogRes.headers.get("content-type") || "", /^image\/png/i);
 
+    // Local book covers carry long-term immutable caching alongside security headers
+    const coverRes = await fetch(`${base}/covers/laut-bercerita.webp`);
+    assert.equal(coverRes.status, 200);
+    assert.equal(
+      coverRes.headers.get("cache-control"),
+      "public, max-age=31536000, immutable",
+    );
+    assert.equal(coverRes.headers.get("x-content-type-options"), "nosniff");
+
+    const iconRes = await fetch(`${base}/favicon.svg`);
+    assert.equal(iconRes.status, 200);
+    assert.equal(iconRes.headers.get("cache-control"), "public, max-age=86400");
+
     // Book PDP renders canonical, OG image, Book + BreadcrumbList JSON-LD
     const bookRes = await fetch(`${base}/buku/laut-bercerita`);
     assert.equal(bookRes.status, 200);

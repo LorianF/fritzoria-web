@@ -332,7 +332,7 @@ test("end-to-end guest journey: mood curator, search, filters, look inside, wish
 
   const distinctCheck = await page.evaluate(() => {
     const heroHrefs = [
-      ...document.querySelectorAll(".hero-shelf a.hero-book-item"),
+      ...document.querySelectorAll(".hero-slideshow a.hero-book-item"),
     ].map((a) => a.getAttribute("href"));
     const spotlightHref = document
       .querySelector(".spotlight-spread .spotlight-cover")
@@ -575,6 +575,109 @@ test("Phase 5 motion, reduced-motion guard, collision-free overlays, /penulis, w
       () => document.documentElement.scrollWidth > window.innerWidth,
     );
     assert.equal(overflow, false, `Horizontal overflow on /penulis (${vp.width}px)`);
+  }
+
+  assert.deepEqual(consoleErrors, []);
+  assert.deepEqual(pageErrors, []);
+  assert.deepEqual(server5xx, []);
+  await context.close();
+});
+
+test("Phase 6 Deep Navy Hero Slideshow, Embla Book Carousels, Navy Spotlight, Scroll Progress & Reader Theme Preview", async () => {
+  const context = await openGuestContext();
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { consoleErrors, pageErrors, server5xx } = attachTelemetry(page);
+
+  await page.goto(`${base}/`);
+  await page.locator(".home-hero.hero-slideshow h1").waitFor();
+
+  // 1. Deep Navy Hero (#0F2340) & Deep Navy Spotlight (#132B4C), single H1, eager local LCP cover
+  const visualChecks = await page.evaluate(() => {
+    const hero = document.querySelector(".home-hero.hero-slideshow");
+    const bandNavy = document.querySelector(".band-navy");
+    const lcpImg = document.querySelector(".hero-lead-card img");
+    const h1Count = document.querySelectorAll("main h1").length;
+    return {
+      heroBg: hero ? getComputedStyle(hero).backgroundColor : "",
+      bandNavyBg: bandNavy ? getComputedStyle(bandNavy).backgroundColor : "",
+      lcpSrc: lcpImg?.getAttribute("src") || "",
+      lcpLoading: lcpImg?.getAttribute("loading") || "",
+      h1Count,
+    };
+  });
+  assert.equal(visualChecks.heroBg, "rgb(15, 35, 64)", "Hero stage must use solid Deep Navy #0F2340");
+  assert.equal(visualChecks.bandNavyBg, "rgb(19, 43, 76)", "Spotlight band must use solid Navy #132B4C");
+  assert.match(visualChecks.lcpSrc, /(^\/covers\/|url=%2Fcovers%2F)/i, "Hero Slide 1 LCP cover must be a local /covers/ asset");
+  assert.equal(visualChecks.lcpLoading, "eager");
+  assert.equal(visualChecks.h1Count, 1);
+
+  // 2. Slideshow controls: Play/Pause toggle, Next button, and slide tabs
+  const pauseBtn = page.getByRole("button", { name: /Jeda slideshow otomatis/i });
+  await pauseBtn.click();
+  await page.getByRole("button", { name: /Putar slideshow otomatis/i }).waitFor();
+
+  await page.getByRole("button", { name: "Slide berikutnya", exact: true }).click();
+  await page.waitForFunction(() =>
+    document.querySelectorAll(".hero-tab")[1]?.getAttribute("aria-selected") === "true",
+  );
+
+  await page.getByRole("tab", { name: /03 Reader Gratis/i }).click();
+  await page.waitForFunction(() =>
+    document.querySelectorAll(".hero-tab")[2]?.getAttribute("aria-selected") === "true",
+  );
+  await page.locator(".hero-paper-preview").waitFor();
+
+  await page.getByRole("tab", { name: /04 Promo/i }).click();
+  await page.waitForFunction(() =>
+    document.querySelectorAll(".hero-tab")[3]?.getAttribute("aria-selected") === "true",
+  );
+
+  // 3. Visual category cards with live title counts + swipeable Embla BookCarousel
+  const catCards = await page.locator(".category-rail a").count();
+  assert.ok(catCards >= 5, "Category showcase cards should list real catalog categories");
+  const firstCarouselNext = page.locator(".book-carousel .carousel-nav-btn").nth(1);
+  await firstCarouselNext.waitFor();
+  await firstCarouselNext.click();
+
+  // 4. Band 7 interactive Free Reader Preview theme switcher
+  const darkPreviewBtn = page.locator(".reader-preview-switch").getByRole("button", { name: "Malam", exact: true });
+  await darkPreviewBtn.click();
+  await page.locator(".reader-preview-sheet.theme-dark").waitFor();
+  const lightPreviewBtn = page.locator(".reader-preview-switch").getByRole("button", { name: "Putih", exact: true });
+  await lightPreviewBtn.click();
+  await page.locator(".reader-preview-sheet.theme-light").waitFor();
+
+  // 5. Top scroll-progress bar advances on scroll
+  await page.evaluate(() => window.scrollTo(0, 1200));
+  await page.waitForFunction(() => {
+    const bar = document.querySelector(".scroll-progress-bar");
+    if (!bar) return false;
+    const t = bar.style.transform || "";
+    return t.startsWith("scaleX(") && t !== "scaleX(0)" && t !== "scaleX(0.0000)";
+  });
+
+  // 6. Reduced-motion pauses slideshow progress animation cleanly
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`${base}/`);
+  await page.locator(".home-hero.hero-slideshow h1").waitFor();
+  assert.equal(
+    await page.locator(".hero-tab-fill.running").count(),
+    0,
+    "Slideshow auto-advance progress must not run under prefers-reduced-motion: reduce",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+
+  // 7. Zero horizontal overflow on mobile 390px and 375px with Embla carousels
+  for (const vp of [
+    { width: 390, height: 844 },
+    { width: 375, height: 812 },
+  ]) {
+    await page.setViewportSize(vp);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    assert.equal(overflow, false, `Horizontal overflow on Phase 6 homepage (${vp.width}px)`);
   }
 
   assert.deepEqual(consoleErrors, []);

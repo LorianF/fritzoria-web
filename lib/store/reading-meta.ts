@@ -1,5 +1,6 @@
 import catalog from "./catalog.json";
-import type { Book, BookExcerpt, ReadingMoodId } from "./types";
+import { isVoucherAvailable } from "./logic";
+import type { Book, BookExcerpt, ReadingMoodId, Voucher } from "./types";
 
 export type ReadingMoodMeta = {
   id: ReadingMoodId;
@@ -404,4 +405,185 @@ export function getCuratedBundleOffer(
     combinedPrice,
     qualifiesFreeShipping: combinedPrice >= 250000,
   };
+}
+
+export type CategorySummary = {
+  name: string;
+  count: number;
+  sampleCover: string;
+  sampleTitle: string;
+};
+
+export type HeroShowcaseData = {
+  leadBook: Book | null;
+  leadQuote: string;
+  curatedTrio: Book[];
+  spotlightBook: Book | null;
+  spotlightQuote: string;
+  freeClassic: Book | null;
+  freeClassicExcerpt: BookExcerpt;
+  activeVouchers: Voucher[];
+  discountedBooks: Book[];
+};
+
+export const FREE_CLASSIC_EXCERPT: BookExcerpt = {
+  chapterLabel: "Chapter I",
+  pages: [
+    "It is a truth universally acknowledged, that a single man in possession of a good fortune must be in want of a wife.\n\nHowever little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.",
+  ],
+};
+
+function sanitizeQuote(raw: string, maxLen = 210): string {
+  const cleaned = raw
+    .replace(/\s*\u2014\s*/g, ", ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "";
+  if (cleaned.length <= maxLen) return cleaned;
+  const slice = cleaned.slice(0, maxLen - 1);
+  const lastSpace = slice.lastIndexOf(" ");
+  return `${(lastSpace > 80 ? slice.slice(0, lastSpace) : slice).replace(/[.,;:\s]+$/, "")}...`;
+}
+
+function openingQuoteFor(book: Book | null): string {
+  if (!book) return "";
+  const excerpt = getBookExcerpt(book);
+  const firstParagraph = excerpt.pages[0]?.split(/\n\s*\n/)[0] || book.summary || "";
+  return sanitizeQuote(firstParagraph);
+}
+
+export function buildHeroShowcaseData(
+  books: Book[],
+  vouchers: Voucher[] = [],
+): HeroShowcaseData {
+  const live = books.filter((book) => !book.hidden);
+  const isLocalCover = (book: Book) => book.cover.startsWith("/covers/");
+  const isReadyPhysical = (book: Book) => !book.preorder && book.stock > 0;
+
+  const rankedForHero = [...live].sort((a, b) => {
+    const aLocal = isLocalCover(a) ? 1 : 0;
+    const bLocal = isLocalCover(b) ? 1 : 0;
+    if (aLocal !== bLocal) return bLocal - aLocal;
+    const aFeat = a.featured ? 1 : 0;
+    const bFeat = b.featured ? 1 : 0;
+    if (aFeat !== bFeat) return bFeat - aFeat;
+    const aReady = isReadyPhysical(a) ? 1 : 0;
+    const bReady = isReadyPhysical(b) ? 1 : 0;
+    if (aReady !== bReady) return bReady - aReady;
+    const aExcerpt = a.firstPageExcerpt?.pages?.length ? 1 : 0;
+    const bExcerpt = b.firstPageExcerpt?.pages?.length ? 1 : 0;
+    if (aExcerpt !== bExcerpt) return bExcerpt - aExcerpt;
+    return b.added - a.added;
+  });
+
+  const leadBook = rankedForHero[0] || null;
+  const heroUsed = new Set<string>(leadBook ? [leadBook.slug] : []);
+
+  const curatedTrio: Book[] = [];
+  const usedTrioAuthors = new Set<string>(leadBook ? [leadBook.author] : []);
+  for (const candidate of rankedForHero) {
+    if (curatedTrio.length >= 3) break;
+    if (heroUsed.has(candidate.slug) || candidate.slug === "pride-and-prejudice") continue;
+    if (usedTrioAuthors.has(candidate.author)) continue;
+    curatedTrio.push(candidate);
+    heroUsed.add(candidate.slug);
+    usedTrioAuthors.add(candidate.author);
+  }
+  for (const candidate of rankedForHero) {
+    if (curatedTrio.length >= 3) break;
+    if (heroUsed.has(candidate.slug)) continue;
+    curatedTrio.push(candidate);
+    heroUsed.add(candidate.slug);
+  }
+
+  const spotlightBook =
+    rankedForHero.find(
+      (candidate) =>
+        !heroUsed.has(candidate.slug) &&
+        candidate.slug !== "pride-and-prejudice" &&
+        isReadyPhysical(candidate),
+    ) ||
+    rankedForHero.find((candidate) => !heroUsed.has(candidate.slug)) ||
+    null;
+
+  const freeClassic =
+    live.find((book) => book.slug === "pride-and-prejudice") || null;
+
+  const activeVouchers = vouchers.filter((voucher) => isVoucherAvailable(voucher));
+
+  const discountedCandidates = [...live].filter(
+    (book) =>
+      isReadyPhysical(book) &&
+      book.originalPrice > book.price &&
+      book.price > 0,
+  );
+  const discountedBooks = [
+    ...discountedCandidates.filter(
+      (book) => !spotlightBook || book.slug !== spotlightBook.slug,
+    ),
+    ...discountedCandidates.filter(
+      (book) => spotlightBook && book.slug === spotlightBook.slug,
+    ),
+  ]
+    .sort((a, b) => {
+      const aNotSpot = !spotlightBook || a.slug !== spotlightBook.slug ? 1 : 0;
+      const bNotSpot = !spotlightBook || b.slug !== spotlightBook.slug ? 1 : 0;
+      if (aNotSpot !== bNotSpot) return bNotSpot - aNotSpot;
+      const aLocal = isLocalCover(a) ? 1 : 0;
+      const bLocal = isLocalCover(b) ? 1 : 0;
+      if (aLocal !== bLocal) return bLocal - aLocal;
+      const aPct = (a.originalPrice - a.price) / a.originalPrice;
+      const bPct = (b.originalPrice - b.price) / b.originalPrice;
+      if (Math.abs(bPct - aPct) > 0.001) return bPct - aPct;
+      return b.added - a.added;
+    })
+    .slice(0, 3);
+
+  return {
+    leadBook,
+    leadQuote: openingQuoteFor(leadBook),
+    curatedTrio,
+    spotlightBook,
+    spotlightQuote: openingQuoteFor(spotlightBook),
+    freeClassic,
+    freeClassicExcerpt: freeClassic ? getBookExcerpt(freeClassic) : FREE_CLASSIC_EXCERPT,
+    activeVouchers,
+    discountedBooks,
+  };
+}
+
+export function getCategorySummaries(
+  books: Book[],
+  categories?: string[],
+): CategorySummary[] {
+  const live = books.filter((book) => !book.hidden);
+  const grouped = new Map<string, Book[]>();
+  for (const book of live) {
+    const list = grouped.get(book.category) || [];
+    list.push(book);
+    grouped.set(book.category, list);
+  }
+
+  const orderedNames =
+    categories && categories.length > 0
+      ? categories.filter((name) => (grouped.get(name)?.length || 0) > 0)
+      : [...grouped.keys()].sort(
+          (a, b) =>
+            (grouped.get(b)?.length || 0) - (grouped.get(a)?.length || 0) ||
+            a.localeCompare(b, "id"),
+        );
+
+  return orderedNames.map((name) => {
+    const list = grouped.get(name) || [];
+    const sample =
+      list.find((book) => book.cover.startsWith("/covers/") && book.featured) ||
+      list.find((book) => book.cover.startsWith("/covers/")) ||
+      list[0];
+    return {
+      name,
+      count: list.length,
+      sampleCover: sample?.cover || "",
+      sampleTitle: sample?.title || name,
+    };
+  });
 }

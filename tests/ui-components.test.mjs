@@ -57,6 +57,13 @@ test("emits the storefront, checkout, support and reader styles", async () => {
     ".featured-authors",
     ".pdp-sticky-bar",
     ".back-to-top",
+    ".hero-stage-inner",
+    ".hero-paper-preview",
+    ".book-carousel-track",
+    ".band-navy",
+    ".band-porcelain",
+    ".scroll-progress-bar",
+    ".reader-preview-sheet",
     "prefers-reduced-motion:reduce",
   ]) {
     assert.ok(css.includes(selector), `Missing production CSS: ${selector}`);

@@ -974,3 +974,91 @@ test("POST /api/books/waitlist validates email/slug, enforces stock/preorder eli
     },
   );
 });
+
+test("buildHeroShowcaseData and getCategorySummaries produce deduplicated real-data slides and category counts", () => {
+  const vouchers = [
+    {
+      code: "BACA10",
+      percent: 10,
+      max: 30000,
+      min: 150000,
+      active: true,
+      description: "Hemat 10%.",
+      quota: 100,
+      usedCount: 5,
+    },
+    {
+      code: "EXPIRED",
+      percent: 20,
+      max: 50000,
+      min: 100000,
+      active: true,
+      description: "Sudah lewat.",
+      expiresAt: "2020-01-01T00:00:00Z",
+    },
+    {
+      code: "MATI",
+      percent: 15,
+      max: 25000,
+      min: 100000,
+      active: false,
+      description: "Nonaktif.",
+    },
+  ];
+  const showcase = readingMeta.buildHeroShowcaseData(catalog, vouchers);
+  assert.ok(showcase.leadBook, "Lead book must exist");
+  assert.ok(
+    showcase.leadBook.cover.startsWith("/covers/"),
+    "Lead hero book must prioritize local /covers/ asset for fast LCP",
+  );
+  assert.ok(showcase.leadQuote.length > 20);
+  assert.equal(showcase.leadQuote.includes("\u2014"), false);
+
+  assert.equal(showcase.curatedTrio.length, 3);
+  const heroSlugs = new Set([
+    showcase.leadBook.slug,
+    ...showcase.curatedTrio.map((b) => b.slug),
+  ]);
+  assert.equal(heroSlugs.size, 4, "Lead book and curated trio must be 4 distinct books");
+
+  assert.ok(showcase.spotlightBook, "Spotlight book must exist");
+  assert.equal(
+    heroSlugs.has(showcase.spotlightBook.slug),
+    false,
+    "Spotlight book must not duplicate hero slideshow books",
+  );
+  assert.equal(showcase.spotlightQuote.includes("\u2014"), false);
+
+  assert.ok(showcase.freeClassicExcerpt?.pages?.length >= 1);
+  assert.match(showcase.freeClassicExcerpt.pages[0], /universally acknowledged/i);
+  assert.equal(showcase.freeClassicExcerpt.pages[0].includes("\u2014"), false);
+  assert.deepEqual(
+    showcase.activeVouchers.map((v) => v.code),
+    ["BACA10"],
+  );
+  assert.ok(showcase.discountedBooks.length >= 1);
+  assert.ok(
+    showcase.discountedBooks.every((b) => b.originalPrice > b.price && b.stock > 0),
+  );
+
+  const summaries = readingMeta.getCategorySummaries(catalog);
+  assert.ok(summaries.length >= 5);
+  const totalCount = summaries.reduce((sum, item) => sum + item.count, 0);
+  assert.equal(
+    totalCount,
+    catalog.filter((b) => !b.hidden).length,
+    "Category summary counts must equal total live catalog books",
+  );
+  assert.ok(summaries.every((item) => item.count > 0 && item.sampleCover.startsWith("/covers/")));
+
+  // Respects explicit category order and skips empty categories
+  const ordered = readingMeta.getCategorySummaries(catalog, [
+    "Sastra",
+    "Kategori Kosong",
+    "Novel Indonesia",
+  ]);
+  assert.deepEqual(
+    ordered.map((c) => c.name),
+    ["Sastra", "Novel Indonesia"],
+  );
+});

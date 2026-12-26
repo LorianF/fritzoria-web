@@ -39,6 +39,7 @@ import { useStore } from "./provider";
 import { ReadingBadge } from "./reading-badge";
 import { CartDrawer } from "./cart-drawer";
 import { BackToTop } from "./back-to-top";
+import { ScrollProgress } from "./scroll-progress";
 import { SocialLinks, WhatsAppIcon } from "./social-links";
 import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
 import {
@@ -212,6 +213,7 @@ export function Cover({
   ) : (
     <Image
       loading={priority ? "eager" : "lazy"}
+      decoding={priority ? "sync" : "async"}
       fetchPriority={priority ? "high" : undefined}
       src={book.cover}
       alt={`Sampul ${book.title}`}
@@ -872,6 +874,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <DesktopNavLinks path={path} />
           </Suspense>
         )}
+        <ScrollProgress />
       </header>
       <main id="main" tabIndex={-1}>
         {ready ? (
