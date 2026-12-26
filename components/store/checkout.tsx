@@ -26,6 +26,7 @@ import {
   isVoucherAvailable,
 } from "@/lib/store/logic";
 import type { GuestOrder } from "@/lib/store/types";
+import { encodeGiftNote } from "@/lib/store/gift-note";
 import { createOrder } from "@/lib/supabase/orders";
 import { SimulationCheckout } from "./simulation-checkout";
 import { LiveCheckout } from "./live-checkout";
@@ -33,6 +34,7 @@ import {
   Banknote,
   Check,
   CreditCard,
+  Gift,
   MapPin,
   QrCode,
   ShieldCheck,
@@ -68,6 +70,9 @@ function GuestSimulationCheckout() {
     "Transfer Bank (Simulasi)",
   );
   const [note, setNote] = useState("");
+  const [asGift, setAsGift] = useState(false);
+  const [giftFrom, setGiftFrom] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedCode, setAppliedCode] = useState("");
   const [voucherError, setVoucherError] = useState("");
@@ -160,6 +165,9 @@ function GuestSimulationCheckout() {
       activeVoucher && voucherUsable(activeVoucher, total.subtotal)
         ? activeVoucher.code
         : undefined;
+    const combinedNote = asGift
+      ? encodeGiftNote({ from: giftFrom, message: giftMessage }, note)
+      : note.trim();
 
     try {
       const response = await fetch("/api/checkout/simulate", {
@@ -179,7 +187,7 @@ function GuestSimulationCheckout() {
             : {}),
           paymentMethod: effectiveMethod,
           voucherCode: usableCode,
-          note: note.trim() || undefined,
+          note: combinedNote || undefined,
           lines,
         }),
       });
@@ -421,6 +429,43 @@ function GuestSimulationCheckout() {
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
+              <div className="gift-note-toggle">
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={asGift}
+                    onChange={(e) => setAsGift(e.target.checked)}
+                  />
+                  <Gift size={15} aria-hidden="true" /> Kirim sebagai kado
+                  (gratis kartu ucapan)
+                </label>
+                {asGift && (
+                  <div className="gift-note-fields">
+                    <label>
+                      Nama pengirim (opsional)
+                      <Input
+                        maxLength={50}
+                        placeholder="Contoh: Raka"
+                        value={giftFrom}
+                        onChange={(e) => setGiftFrom(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Pesan kartu ucapan
+                      <textarea
+                        maxLength={180}
+                        placeholder="Selamat ulang tahun, semoga suka dengan buku ini."
+                        value={giftMessage}
+                        onChange={(e) => setGiftMessage(e.target.value)}
+                      />
+                    </label>
+                    <p className="gift-note-hint">
+                      {encodeGiftNote({ from: giftFrom, message: giftMessage }, note).length}
+                      /300 karakter tersimpan bersama pesanan.
+                    </p>
+                  </div>
+                )}
+              </div>
             </section>
           </fieldset>
         </div>
@@ -603,6 +648,9 @@ export function Checkout({
   const [mode, setMode] = useState<"cod" | "live" | "test">("cod");
   const [courier, setCourier] = useState("Reguler");
   const [note, setNote] = useState("");
+  const [asGift, setAsGift] = useState(false);
+  const [giftFrom, setGiftFrom] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
   const [voucherInput, setVoucherInput] = useState("");
   const [appliedCode, setAppliedCode] = useState("");
   const [voucherError, setVoucherError] = useState("");
@@ -759,13 +807,16 @@ export function Checkout({
       activeVoucher && voucherUsable(activeVoucher, total.subtotal)
         ? activeVoucher.code
         : "";
+    const combinedNote = asGift
+      ? encodeGiftNote({ from: giftFrom, message: giftMessage }, note)
+      : note.trim();
     try {
       const fingerprint = JSON.stringify({
         user: state.session,
         lines: [...lines].sort((a, b) => a.slug.localeCompare(b.slug)),
         address: chosen.id,
         courier,
-        note,
+        note: combinedNote,
         voucher: usableCode,
         total: total.total,
       });
@@ -786,7 +837,7 @@ export function Checkout({
         addressId: chosen.id,
         lines,
         courier,
-        note,
+        note: combinedNote,
         total: total.total,
         voucherCode: usableCode || undefined,
       });
@@ -983,6 +1034,43 @@ export function Checkout({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
+              <div className="gift-note-toggle">
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={asGift}
+                    onChange={(e) => setAsGift(e.target.checked)}
+                  />
+                  <Gift size={15} aria-hidden="true" /> Kirim sebagai kado
+                  (gratis kartu ucapan)
+                </label>
+                {asGift && (
+                  <div className="gift-note-fields">
+                    <label>
+                      Nama pengirim (opsional)
+                      <Input
+                        maxLength={50}
+                        placeholder="Contoh: Raka"
+                        value={giftFrom}
+                        onChange={(e) => setGiftFrom(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Pesan kartu ucapan
+                      <textarea
+                        maxLength={180}
+                        placeholder="Selamat ulang tahun, semoga suka dengan buku ini."
+                        value={giftMessage}
+                        onChange={(e) => setGiftMessage(e.target.value)}
+                      />
+                    </label>
+                    <p className="gift-note-hint">
+                      {encodeGiftNote({ from: giftFrom, message: giftMessage }, note).length}
+                      /300 karakter tersimpan bersama pesanan.
+                    </p>
+                  </div>
+                )}
+              </div>
             </section>
           </fieldset>
         </div>

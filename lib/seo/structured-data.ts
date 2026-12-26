@@ -1,5 +1,11 @@
+import {
+  buildWhatsAppUrl,
+  DEFAULT_STORE_SETTINGS,
+  formatWhatsAppInternational,
+  getActiveSocialUrls,
+} from "../store/contact";
 import { isEbookPurchasable } from "../store/logic";
-import type { Book } from "../store/types";
+import type { Book, StoreSettings } from "../store/types";
 
 export const SITE_URL = "https://fritzoria-web.vercel.app";
 
@@ -41,7 +47,12 @@ function schemaLanguage(language: string): string {
   return language.trim() || "id";
 }
 
-export function buildStoreJsonLd() {
+export function buildStoreJsonLd(settings: StoreSettings = DEFAULT_STORE_SETTINGS) {
+  const sameAs = [
+    buildWhatsAppUrl(settings.whatsapp),
+    ...getActiveSocialUrls(settings).map((item) => item.url),
+  ];
+
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -57,6 +68,9 @@ export function buildStoreJsonLd() {
         inLanguage: "id-ID",
         areaServed: "ID",
         currenciesAccepted: "IDR",
+        telephone: formatWhatsAppInternational(settings.whatsapp),
+        ...(settings.email ? { email: settings.email } : {}),
+        sameAs,
       },
       {
         "@type": "WebSite",

@@ -87,7 +87,12 @@ async function openGuestContext() {
     }
     if (u.pathname.endsWith("/store_settings")) {
       return route.fulfill({
-        json: { value: "Buku yang tepat, untuk setiap babak hidup." },
+        json: [
+          {
+            key: "home_banner",
+            value: "Buku yang tepat, untuk setiap babak hidup.",
+          },
+        ],
       });
     }
     return route.fulfill({ json: [] });

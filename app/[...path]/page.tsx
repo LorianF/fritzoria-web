@@ -29,6 +29,7 @@ const singles = [
   "atur-ulang-sandi",
   "rak-digital",
   "promo",
+  "lacak",
   "bantuan",
   "kontak",
   "sumber",
@@ -48,6 +49,7 @@ const admin = [
   "promo",
   "ulasan",
   "bantuan",
+  "pengaturan",
 ];
 const pageTitles: Record<string, string> = {
   katalog: "Katalog",
@@ -61,6 +63,7 @@ const pageTitles: Record<string, string> = {
   daftar: "Daftar",
   "rak-digital": "Rak digital",
   promo: "Promo",
+  lacak: "Lacak pesanan",
   bantuan: "Bantuan",
   kontak: "Kontak",
   sumber: "Sumber katalog",

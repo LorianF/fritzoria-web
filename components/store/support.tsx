@@ -16,6 +16,11 @@ import { toast } from "sonner";
 import { usePathname } from "next/navigation";
 import { useStore } from "./provider";
 import { Button, Go, Input, Pick } from "./shared";
+import { WhatsAppIcon } from "./social-links";
+import {
+  buildGeneralWhatsAppUrl,
+  formatWhatsAppDisplay,
+} from "@/lib/store/contact";
 import {
   loadSupportMessages,
   loadSupportThreads,
@@ -239,6 +244,7 @@ function AccountScopedSupport(props: { compact?: boolean; admin?: boolean }) {
 }
 
 export function SupportWidget() {
+  const { state } = useStore();
   const [open, setOpen] = useState(false);
   const path = usePathname();
   useEffect(() => {
@@ -258,6 +264,8 @@ export function SupportWidget() {
     path.startsWith("/baca/")
   )
     return null;
+  const waUrl = buildGeneralWhatsAppUrl(state.settings.whatsapp);
+  const waDisplay = formatWhatsAppDisplay(state.settings.whatsapp);
   return (
     <div className={`support-widget${open ? " open" : ""}`}>
       {open && (
@@ -268,6 +276,12 @@ export function SupportWidget() {
               <X size={18} aria-hidden="true" />
             </button>
           </header>
+          <div className="support-wa-bar">
+            <span>Butuh balasan cepat?</span>
+            <a href={waUrl} target="_blank" rel="noopener noreferrer">
+              <WhatsAppIcon size={15} /> WhatsApp {waDisplay}
+            </a>
+          </div>
           <AccountScopedSupport compact />
         </section>
       )}

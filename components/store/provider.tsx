@@ -20,6 +20,7 @@ import type {
   ReaderNote,
 } from "@/lib/store/types";
 import { available, isEbookPurchasable } from "@/lib/store/logic";
+import { DEFAULT_STORE_SETTINGS } from "@/lib/store/contact";
 import { mergeCuratedCatalog } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
@@ -35,7 +36,7 @@ import {
 import {
   loadRemoteReaderStates,
   loadRemoteReviews,
-  loadStoreBanner,
+  loadStoreSettings,
   loadVouchers,
   saveRemoteReaderState,
 } from "@/lib/supabase/store-features";
@@ -76,7 +77,8 @@ const blank: State = {
       description: "Hemat 15%, maksimal Rp50.000. Minimum belanja Rp300.000.",
     },
   ],
-  banner: "Buku yang tepat, untuk setiap babak hidup.",
+  banner: DEFAULT_STORE_SETTINGS.homeBanner,
+  settings: DEFAULT_STORE_SETTINGS,
   seen: [],
   progress: {},
   bookmarks: {},
@@ -290,12 +292,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const refreshStoreMeta = useCallback(async () => {
     const request = ++metaRequest.current;
     try {
-      const [vouchers, banner, reviews] = await Promise.all([
+      const [vouchers, settings, reviews] = await Promise.all([
         loadVouchers().catch(() => null),
-        loadStoreBanner().catch(() => null),
+        loadStoreSettings().catch(() => null),
         loadRemoteReviews().catch(() => null),
       ]);
       if (request !== metaRequest.current) return;
+      const resolvedSettings = settings || ref.current.settings;
       const next: State = {
         ...ref.current,
         vouchers:
@@ -304,7 +307,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             : vouchers === null
               ? ref.current.vouchers
               : [],
-        banner: banner || ref.current.banner,
+        settings: resolvedSettings,
+        banner: resolvedSettings.homeBanner || ref.current.banner,
         reviews: reviews !== null ? reviews : ref.current.reviews,
       };
       ref.current = next;
@@ -331,6 +335,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ? {
           ...blank,
           banner: previous.banner,
+          settings: previous.settings,
           vouchers: previous.vouchers,
           reviews: previous.reviews.filter((r) => !r.hidden),
           cart: proposed.cart,

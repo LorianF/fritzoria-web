@@ -38,7 +38,12 @@ import { Empty } from "@/components/ui/empty";
 import { useStore } from "./provider";
 import { ReadingBadge } from "./reading-badge";
 import { CartDrawer } from "./cart-drawer";
+import { SocialLinks, WhatsAppIcon } from "./social-links";
 import { money, ratingFor, isEbookPurchasable } from "@/lib/store/logic";
+import {
+  buildGeneralWhatsAppUrl,
+  formatWhatsAppDisplay,
+} from "@/lib/store/contact";
 import { getReadingEstimate } from "@/lib/store/reading-meta";
 import type { Book, Format } from "@/lib/store/types";
 export { Button, Input };
@@ -409,7 +414,7 @@ function DesktopNavLinks({ path }: { path: string }) {
           {label}
         </Link>
       ))}
-      <Link className={path === "/pesanan" ? "track active" : "track"} href="/pesanan">
+      <Link className={path === "/lacak" ? "track active" : "track"} href="/lacak">
         Lacak pesanan
       </Link>
       <Link className={path === "/bantuan" ? "active" : ""} href="/bantuan">
@@ -431,7 +436,7 @@ function DesktopNavFallback({ path }: { path: string }) {
           {label}
         </Link>
       ))}
-      <Link className="track" href="/pesanan">
+      <Link className={path === "/lacak" ? "track active" : "track"} href="/lacak">
         Lacak pesanan
       </Link>
       <Link href="/bantuan">Bantuan</Link>
@@ -583,6 +588,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <div className="mobile-links">
                 {[
                   ...nav,
+                  ["Lacak pesanan", "/lacak"],
                   ["Pesanan saya", "/pesanan"],
                   ["Wishlist", "/wishlist"],
                   ["Akun saya", "/akun"],
@@ -604,6 +610,18 @@ export function Shell({ children }: { children: ReactNode }) {
                     </Link>
                   </SheetClose>
                 )}
+                <a
+                  href={buildGeneralWhatsAppUrl(state.settings.whatsapp)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mobile-wa-link"
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                    <WhatsAppIcon size={16} /> Chat WhatsApp (
+                    {formatWhatsAppDisplay(state.settings.whatsapp)})
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </a>
               </div>
             </SheetContent>
           </Sheet>}
@@ -858,6 +876,17 @@ export function Shell({ children }: { children: ReactNode }) {
               <span>Fritzoria</span>
             </Link>
             <p>Toko buku fisik dan bacaan digital dengan pengiriman ke seluruh Indonesia.</p>
+            <SocialLinks variant="footer" />
+            <div className="footer-contact-meta">
+              <a
+                href={buildGeneralWhatsAppUrl(state.settings.whatsapp)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                WhatsApp CS: {formatWhatsAppDisplay(state.settings.whatsapp)}
+              </a>
+              {state.settings.hours && <span>{state.settings.hours}</span>}
+            </div>
           </div>
           {[
             [
@@ -870,6 +899,7 @@ export function Shell({ children }: { children: ReactNode }) {
             ],
             [
               "Layanan",
+              ["Lacak pesanan", "/lacak"],
               ["Pesanan saya", "/pesanan"],
               ["Pengiriman", "/pengiriman"],
               ["Pembayaran", "/pembayaran"],
@@ -891,7 +921,6 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="wrap footer-bottom">
           <span>© {new Date().getFullYear()} Fritzoria</span>
           <div>
-            <a href="https://www.instagram.com/pramzjr/" target="_blank" rel="noreferrer" className="footer-social" aria-label="Instagram Fritzoria">Instagram</a>
             <Link href="/tentang">Tentang</Link>
             <Link href="/sumber">Sumber katalog</Link>
             <Link href="/privasi">Privasi</Link>

@@ -21,6 +21,17 @@ test("production HTML includes Fritzoria metadata without a development marker",
     assert.match(html, /rel="canonical" href="https:\/\/fritzoria-web\.vercel\.app"/);
     assert.match(html, /application\/ld\+json/);
     assert.match(html, /"@type":"BookStore"/);
+    assert.match(html, /\+62-853-4985-1329/);
+    assert.match(html, /https:\/\/wa\.me\/6285349851329/);
+    assert.match(html, /https:\/\/www\.instagram\.com\/pramzjr\//);
+
+    // Public order tracker route renders 200 with canonical URL
+    const trackPageRes = await fetch(`${base}/lacak`);
+    assert.equal(trackPageRes.status, 200);
+    assert.match(
+      await trackPageRes.text(),
+      /rel="canonical" href="https:\/\/fritzoria-web\.vercel\.app\/lacak"/,
+    );
 
     // OpenGraph image renders valid PNG
     const ogRes = await fetch(`${base}/opengraph-image`);

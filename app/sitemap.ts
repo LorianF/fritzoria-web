@@ -44,6 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPaths = [
     "",
     "/katalog",
+    "/lacak",
     "/penulis",
     "/promo",
     "/rak-digital",

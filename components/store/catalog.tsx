@@ -62,6 +62,8 @@ import {
 } from "@/lib/store/reading-meta";
 import { ReadingBadge } from "./reading-badge";
 import { MoodCurator } from "./mood-curator";
+import { WhatsAppIcon } from "./social-links";
+import { buildBookWhatsAppUrl } from "@/lib/store/contact";
 import {
   submitRemoteReview,
   subscribeRemoteNewsletter,
@@ -950,6 +952,15 @@ export function Product({ slug }: { slug: string }) {
             }}
           >
             <Share2 size={16} aria-hidden="true" /> Bagikan buku
+          </Button>
+          <Button asChild variant="outline" className="wide pdp-wa-btn">
+            <a
+              href={buildBookWhatsAppUrl(state.settings.whatsapp, b, format)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <WhatsAppIcon size={16} /> Tanya via WhatsApp
+            </a>
           </Button>
         </div>
         <div className="product-info">

@@ -11,7 +11,12 @@ import {
 import { useStore } from "./provider";
 import { Button, Go, Grid, PageHead, Crumbs } from "./shared";
 import { isVoucherAvailable, money } from "@/lib/store/logic";
+import {
+  buildGeneralWhatsAppUrl,
+  formatWhatsAppDisplay,
+} from "@/lib/store/contact";
 import { CustomerSupport } from "./support";
+import { SocialLinks, WhatsAppIcon } from "./social-links";
 
 const content: Record<
   string,
@@ -219,6 +224,9 @@ export function Info({ page }: { page: string }) {
 }
 
 export function Help() {
+  const { state } = useStore();
+  const waUrl = buildGeneralWhatsAppUrl(state.settings.whatsapp);
+  const waDisplay = formatWhatsAppDisplay(state.settings.whatsapp);
   return (
     <div className="wrap help-page">
       <Crumbs items={[["Bantuan", ""]]} />
@@ -226,22 +234,27 @@ export function Help() {
         <div>
           <h1>Pusat bantuan</h1>
           <p>
-            Cari jawaban soal pesanan, ongkir, voucher, atau langsung mulai chat
-            dengan tim CS Fritzoria.
+            Cari jawaban soal pesanan, ongkir, voucher, atau langsung hubungi
+            tim CS Fritzoria melalui WhatsApp maupun chat akun.
           </p>
           <div className="help-links">
-            <Go href="/kontak">
+            <Button asChild>
+              <a href={waUrl} target="_blank" rel="noopener noreferrer">
+                <WhatsAppIcon size={16} /> Chat WhatsApp ({waDisplay})
+              </a>
+            </Button>
+            <Go href="/kontak" outline>
               <MessageSquare size={16} aria-hidden="true" /> Chat dengan CS
             </Go>
-            <Go href="/pengiriman" outline>
-              Informasi pengiriman
+            <Go href="/lacak" outline>
+              Lacak pesanan
             </Go>
           </div>
         </div>
         <div className="help-quick-grid">
-          <Link href="/pesanan">
-            <strong>Pesanan</strong>
-            <span>Lacak resi, status, dan pembatalan</span>
+          <Link href="/lacak">
+            <strong>Lacak pesanan</strong>
+            <span>Cek status dan nomor resi secara langsung</span>
           </Link>
           <Link href="/pembayaran">
             <strong>Pembayaran</strong>
@@ -252,10 +265,22 @@ export function Help() {
             <span>Syarat dan alur pengembalian</span>
           </Link>
           <Link href="/kontak">
-            <strong>Komplain</strong>
-            <span>Hubungi CS melalui chat akun</span>
+            <strong>Komplain & CS</strong>
+            <span>Hubungi CS melalui WhatsApp atau chat akun</span>
           </Link>
         </div>
+      </section>
+      <section className="contact-direct-panel" aria-label="Saluran resmi Fritzoria">
+        <div className="contact-direct-head">
+          <div>
+            <h2>Hubungi atau ikuti Fritzoria</h2>
+            <p>
+              Layanan WhatsApp CS aktif di {waDisplay}
+              {state.settings.hours ? ` · ${state.settings.hours}` : ""}.
+            </p>
+          </div>
+        </div>
+        <SocialLinks variant="surface" />
       </section>
       <section className="help-faq">
         <div>
@@ -276,6 +301,9 @@ export function Help() {
 }
 
 export function Contact() {
+  const { state } = useStore();
+  const waUrl = buildGeneralWhatsAppUrl(state.settings.whatsapp);
+  const waDisplay = formatWhatsAppDisplay(state.settings.whatsapp);
   return (
     <div className="wrap support-page">
       <Crumbs
@@ -288,14 +316,38 @@ export function Contact() {
         <div>
           <h1>Hubungi CS Fritzoria</h1>
           <p>
-            Tanyakan produk, status pesanan, pembayaran, pengiriman, atau
-            sampaikan komplain. Riwayat percakapan tersimpan di akun Anda.
+            Tanyakan stok buku, status pesanan, pembayaran, pengiriman, atau
+            sampaikan komplain langsung lewat WhatsApp atau chat akun.
           </p>
         </div>
         <div className="support-promise">
           <MessageSquare size={21} aria-hidden="true" />
           <strong>Percakapan tersimpan</strong>
           <span>Buka kembali halaman ini kapan saja untuk membaca balasan.</span>
+        </div>
+      </section>
+      <section
+        className="contact-direct-panel"
+        aria-label="Kontak langsung dan media sosial Fritzoria"
+      >
+        <div className="contact-direct-head">
+          <div>
+            <h2>WhatsApp CS langsung</h2>
+            <p>
+              Nomor resmi {waDisplay}
+              {state.settings.hours ? ` · ${state.settings.hours}` : ""}.
+              Tersedia tanpa perlu masuk akun.
+            </p>
+          </div>
+          <Button asChild>
+            <a href={waUrl} target="_blank" rel="noopener noreferrer">
+              <WhatsAppIcon size={16} /> Chat WhatsApp ({waDisplay})
+            </a>
+          </Button>
+        </div>
+        <div className="contact-direct-channels">
+          <p className="contact-direct-label">Media sosial & saluran resmi</p>
+          <SocialLinks variant="surface" />
         </div>
       </section>
       <CustomerSupport />

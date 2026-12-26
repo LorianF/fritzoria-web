@@ -26,6 +26,27 @@ export type BookWaitlistEntry = {
   createdAt: string;
 };
 
+export type SocialPlatformId =
+  | 'instagram'
+  | 'tiktok'
+  | 'x'
+  | 'youtube'
+  | 'facebook'
+  | 'threads';
+
+export type StoreSettings = {
+  homeBanner: string;
+  whatsapp: string;
+  email: string;
+  hours: string;
+  instagram: string;
+  tiktok: string;
+  x: string;
+  youtube: string;
+  facebook: string;
+  threads: string;
+};
+
 export type Book = {
   id?: string;
   slug: string;
@@ -130,6 +151,7 @@ export type State = {
   tickets: Ticket[];
   vouchers: Voucher[];
   banner: string;
+  settings: StoreSettings;
   seen: string[];
   progress: Record<string, number>;
   bookmarks: Record<string, number[]>;

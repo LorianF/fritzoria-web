@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/sheet";
 import { useStore } from "./provider";
 import { Button, Cover } from "./shared";
+import { WhatsAppIcon } from "./social-links";
+import { buildCartWhatsAppUrl } from "@/lib/store/contact";
 import {
   isVoucherAvailable,
   money,
@@ -293,6 +295,24 @@ export function CartDrawer() {
                 <Link href="/keranjang">Buka keranjang penuh</Link>
               </Button>
             </div>
+            <a
+              href={buildCartWhatsAppUrl(
+                state.settings.whatsapp,
+                state.cart.map((line) => ({
+                  title:
+                    books.find((item) => item.slug === line.slug)?.title ||
+                    line.slug,
+                  format: line.format === "ebook" ? "e-book" : "buku fisik",
+                  qty: line.qty,
+                })),
+                t.total,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="cart-wa-link"
+            >
+              <WhatsAppIcon size={15} /> Tanya pesanan via WhatsApp
+            </a>
           </div>
         )}
       </SheetContent>

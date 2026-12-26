@@ -47,6 +47,11 @@ test("emits the storefront, checkout, support and reader styles", async () => {
     ".ebook-catalog-notice",
     ".status-alert",
     ".pdp-notice-actions",
+    ".social-links-footer",
+    ".social-links-surface",
+    ".support-wa-bar",
+    ".gift-card-box",
+    ".reading-goal-card",
     "prefers-reduced-motion:reduce",
   ]) {
     assert.ok(css.includes(selector), `Missing production CSS: ${selector}`);

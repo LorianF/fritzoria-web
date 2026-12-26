@@ -16,6 +16,7 @@ import {
   Download,
   Mail,
   ArrowLeft,
+  Settings,
   Tags,
 } from "lucide-react";
 import {
@@ -57,7 +58,17 @@ import {
   isEbookComingSoon,
   validISBN,
 } from "@/lib/store/logic";
-import type { Book, BookWaitlistEntry, Profile, ReadingMoodId } from "@/lib/store/types";
+import type {
+  Book,
+  BookWaitlistEntry,
+  Profile,
+  ReadingMoodId,
+  StoreSettings,
+} from "@/lib/store/types";
+import {
+  formatWhatsAppDisplay,
+  SOCIAL_PLATFORMS,
+} from "@/lib/store/contact";
 import { READING_MOODS } from "@/lib/store/reading-meta";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
@@ -74,6 +85,7 @@ import {
   loadNewsletterSubscribers,
   moderateRemoteReview,
   saveStoreBanner,
+  saveStoreSettings,
   toggleRemoteVoucher,
   type NewsletterSubscriber,
 } from "@/lib/supabase/store-features";
@@ -85,6 +97,7 @@ import {
 import { AdminSalesChart } from "./admin-charts";
 import { CategoriesPanel, useCategories } from './categories';
 import { AdminSupport } from './support';
+import { SocialLinks } from './social-links';
 const sections = [
   ["Ringkasan", "", LayoutDashboard],
   ["Buku & stok", "produk", BookOpen],
@@ -94,7 +107,138 @@ const sections = [
   ["Promo & banner", "promo", Ticket],
   ["Ulasan", "ulasan", Star],
   ["Pesan bantuan", "bantuan", MessageSquare],
+  ["Pengaturan toko", "pengaturan", Settings],
 ] as const;
+
+function StoreSettingsPanel({
+  initialSettings,
+  busy,
+  onSave,
+}: {
+  initialSettings: StoreSettings;
+  busy: boolean;
+  onSave: (next: StoreSettings) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<StoreSettings>(initialSettings);
+  const [formError, setFormError] = useState("");
+  const updateField = <K extends keyof StoreSettings>(
+    key: K,
+    value: StoreSettings[K],
+  ) => {
+    setFormError("");
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+  return (
+    <>
+      <form
+        className="panel form-grid"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFormError("");
+          void onSave(draft).catch((err) => {
+            setFormError(bookError(err));
+          });
+        }}
+      >
+        <div className="span-two">
+          <h2>Identitas, WhatsApp & Media Sosial</h2>
+          <p className="muted small">
+            Perubahan tersimpan langsung di database dan langsung tampil di
+            beranda, footer, halaman kontak, detail buku, pelacakan pesanan,
+            serta metadata toko. Kosongkan tautan media sosial yang belum aktif
+            agar tombol tetap akurat.
+          </p>
+        </div>
+        <label className="span-two">
+          Pesan utama beranda
+          <Input
+            required
+            maxLength={500}
+            value={draft.homeBanner}
+            disabled={busy}
+            onChange={(e) => updateField("homeBanner", e.target.value)}
+          />
+        </label>
+        <label>
+          Nomor WhatsApp CS
+          <Input
+            required
+            maxLength={24}
+            placeholder="085349851329"
+            value={draft.whatsapp}
+            disabled={busy}
+            onChange={(e) => updateField("whatsapp", e.target.value)}
+          />
+          <small className="muted">
+            Tampil di toko: {formatWhatsAppDisplay(draft.whatsapp)}
+          </small>
+        </label>
+        <label>
+          Jam layanan CS
+          <Input
+            maxLength={120}
+            placeholder="Setiap hari, 09.00 - 21.00 WIB"
+            value={draft.hours}
+            disabled={busy}
+            onChange={(e) => updateField("hours", e.target.value)}
+          />
+        </label>
+        <label className="span-two">
+          Email kontak toko (opsional)
+          <Input
+            type="email"
+            maxLength={254}
+            placeholder="halo@fritzoria.id"
+            value={draft.email}
+            disabled={busy}
+            onChange={(e) => updateField("email", e.target.value)}
+          />
+        </label>
+        {SOCIAL_PLATFORMS.map((platform) => (
+          <label key={platform.id}>
+            {platform.label} (opsional)
+            <Input
+              type="url"
+              maxLength={500}
+              placeholder={platform.placeholder}
+              value={draft[platform.id]}
+              disabled={busy}
+              onChange={(e) => updateField(platform.id, e.target.value)}
+            />
+          </label>
+        ))}
+        {formError && (
+          <p className="form-error span-two" role="alert">
+            {formError}
+          </p>
+        )}
+        <div className="span-two button-row">
+          <Button type="submit" disabled={busy}>
+            {busy ? "Menyimpan…" : "Simpan pengaturan toko"}
+          </Button>
+        </div>
+      </form>
+
+      <section className="panel" aria-label="Pratinjau tombol media sosial">
+        <h2>Pratinjau tombol media sosial</h2>
+        <p className="muted small">
+          Hanya saluran dengan tautan resmi HTTPS yang valid (serta WhatsApp)
+          yang ditampilkan ke pengunjung.
+        </p>
+        <div className="admin-social-preview" style={{ marginTop: 14 }}>
+          <p className="contact-direct-label">Tampilan halaman Kontak & Bantuan</p>
+          <SocialLinks variant="surface" settings={draft} />
+        </div>
+        <div className="admin-social-preview-dark" style={{ marginTop: 14 }}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>
+            Tampilan Footer (Navy)
+          </p>
+          <SocialLinks variant="footer" settings={draft} />
+        </div>
+      </section>
+    </>
+  );
+}
 function DataTable({
   heads,
   children,
@@ -1119,6 +1263,27 @@ export function Admin({ section = "" }: { section?: string }) {
           )}
           {section === "bantuan" && (
             <AdminSupport />
+          )}
+          {section === "pengaturan" && (
+            <StoreSettingsPanel
+              key={JSON.stringify(state.settings)}
+              initialSettings={state.settings}
+              busy={busy}
+              onSave={async (next) => {
+                if (busy) return;
+                setBusy(true);
+                try {
+                  await saveStoreSettings(next);
+                  await refreshStoreMeta();
+                  toast.success("Pengaturan toko dan media sosial disimpan.");
+                } catch (error) {
+                  toast.error(bookError(error));
+                  throw error;
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
           )}
         </div>
       </SidebarInset>

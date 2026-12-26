@@ -62,6 +62,7 @@ test("sitemap includes static routes, live book pages, and distinct encoded auth
     const urls = entries.map((e) => e.url);
     assert.ok(urls.includes(seo.SITE_URL));
     assert.ok(urls.includes(`${seo.SITE_URL}/katalog`));
+    assert.ok(urls.includes(`${seo.SITE_URL}/lacak`));
     assert.ok(urls.includes(`${seo.SITE_URL}/buku/laut-bercerita`));
     assert.ok(
       urls.includes(`${seo.SITE_URL}/penulis/${encodeURIComponent("Leila S. Chudori")}`),
@@ -78,8 +79,26 @@ test("structured-data helpers build valid Store, Book, and Breadcrumb JSON-LD wi
   assert.equal(storeLd["@context"], "https://schema.org");
   assert.equal(storeLd["@graph"].length, 2);
   assert.equal(storeLd["@graph"][0]["@type"], "BookStore");
+  assert.equal(storeLd["@graph"][0].telephone, "+62-853-4985-1329");
+  assert.ok(storeLd["@graph"][0].sameAs.includes("https://wa.me/6285349851329"));
+  assert.ok(storeLd["@graph"][0].sameAs.includes("https://www.instagram.com/pramzjr/"));
   assert.equal(storeLd["@graph"][1]["@type"], "WebSite");
   assert.match(storeLd["@graph"][1].potentialAction.target.urlTemplate, /\/katalog\?q=/);
+
+  const customStoreLd = seo.buildStoreJsonLd({
+    homeBanner: "Banner",
+    whatsapp: "6285349851329",
+    email: "halo@fritzoria.id",
+    hours: "Setiap hari",
+    instagram: "https://www.instagram.com/pramzjr/",
+    tiktok: "https://www.tiktok.com/@fritzoria",
+    x: "",
+    youtube: "",
+    facebook: "",
+    threads: "",
+  });
+  assert.equal(customStoreLd["@graph"][0].email, "halo@fritzoria.id");
+  assert.ok(customStoreLd["@graph"][0].sameAs.includes("https://www.tiktok.com/@fritzoria"));
 
   const laut = catalog.find((b) => b.slug === "laut-bercerita");
   assert.ok(laut);

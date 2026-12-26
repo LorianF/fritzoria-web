@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   ArrowLeft,
+  Gift,
   Landmark,
   MapPin,
   QrCode,
@@ -13,6 +14,7 @@ import {
   WalletCards,
 } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+import { encodeGiftNote } from "@/lib/store/gift-note";
 import {
   cartError,
   isEbookPurchasable,
@@ -93,6 +95,9 @@ export function LiveCheckout({
   const [address, setAddress] = useState("");
   const [courier, setCourier] = useState("Reguler");
   const [note, setNote] = useState("");
+  const [asGift, setAsGift] = useState(false);
+  const [giftFrom, setGiftFrom] = useState("");
+  const [giftMessage, setGiftMessage] = useState("");
   const [voucherInput, setVoucherInput] = useState(initialVoucher);
   const [appliedCode, setAppliedCode] = useState(initialVoucher);
   const [voucherError, setVoucherError] = useState("");
@@ -181,13 +186,16 @@ export function LiveCheckout({
       const { data: sessionData } = await getSupabaseBrowserClient().auth.getSession();
       if (!sessionData.session) throw new Error("Silakan masuk kembali.");
 
+      const combinedNote = asGift
+        ? encodeGiftNote({ from: giftFrom, message: giftMessage }, note)
+        : note.trim();
       const storageKey = `fritzoria-live-checkout:${state.session}`;
       const fingerprint = JSON.stringify({
         lines: [...lines].sort((a, b) => `${a.slug}:${a.format}`.localeCompare(`${b.slug}:${b.format}`)),
         channel,
         address: chosenAddress?.id || null,
         courier,
-        note,
+        note: combinedNote,
         voucher: activeVoucher && voucherUsable(activeVoucher, total.subtotal) ? activeVoucher.code : "",
         total: total.total,
       });
@@ -212,7 +220,7 @@ export function LiveCheckout({
           channel,
           addressId: chosenAddress?.id || null,
           courier,
-          note,
+          note: combinedNote,
           voucherCode:
             activeVoucher && voucherUsable(activeVoucher, total.subtotal)
               ? activeVoucher.code
@@ -488,6 +496,43 @@ export function LiveCheckout({
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
+              <div className="gift-note-toggle">
+                <label className="check-label">
+                  <input
+                    type="checkbox"
+                    checked={asGift}
+                    onChange={(e) => setAsGift(e.target.checked)}
+                  />
+                  <Gift size={15} aria-hidden="true" /> Kirim sebagai kado
+                  (gratis kartu ucapan)
+                </label>
+                {asGift && (
+                  <div className="gift-note-fields">
+                    <label>
+                      Nama pengirim (opsional)
+                      <Input
+                        maxLength={50}
+                        placeholder="Contoh: Raka"
+                        value={giftFrom}
+                        onChange={(e) => setGiftFrom(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      Pesan kartu ucapan
+                      <textarea
+                        maxLength={180}
+                        placeholder="Selamat ulang tahun, semoga suka dengan buku ini."
+                        value={giftMessage}
+                        onChange={(e) => setGiftMessage(e.target.value)}
+                      />
+                    </label>
+                    <p className="gift-note-hint">
+                      {encodeGiftNote({ from: giftFrom, message: giftMessage }, note).length}
+                      /300 karakter tersimpan bersama pesanan.
+                    </p>
+                  </div>
+                )}
+              </div>
             </section>
           </fieldset>
         </div>

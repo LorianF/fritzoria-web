@@ -1,13 +1,16 @@
 "use client";
 import { useState } from "react";
-import { Copy, Printer, RotateCcw, Truck } from "lucide-react";
+import { Copy, Gift, Printer, RotateCcw, Truck } from "lucide-react";
 import { toast } from "sonner";
 import type { Order } from "@/lib/store/types";
 import { money } from "@/lib/store/logic";
+import { buildOrderWhatsAppUrl } from "@/lib/store/contact";
+import { parseOrderNote } from "@/lib/store/gift-note";
 import { useStore } from "./provider";
 import { Button, Go, PageHead } from "./shared";
 import { Confirm } from "./account";
 import { OrderStepper } from "./commerce";
+import { WhatsAppIcon } from "./social-links";
 
 async function copyValue(value: string, label: string) {
   try {
@@ -19,9 +22,10 @@ async function copyValue(value: string, label: string) {
 }
 
 export function CodOrder({ order: o }: { order: Order }) {
-  const { books, add, transition } = useStore();
+  const { state, books, add, transition } = useStore();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const parsedNote = parseOrderNote(o.note);
   const change = async (status: Order["status"]) => {
     setBusy(true);
     try {
@@ -110,7 +114,16 @@ export function CodOrder({ order: o }: { order: Order }) {
             </button>
           </div>
         )}
-        {o.note && <p>Catatan: {o.note}</p>}
+        {parsedNote.gift && (
+          <div className="gift-card-box">
+            <strong>
+              <Gift size={15} aria-hidden="true" /> Kartu ucapan kado
+            </strong>
+            <p>{parsedNote.gift.message}</p>
+            <small>Dari: {parsedNote.gift.from}</small>
+          </div>
+        )}
+        {parsedNote.note && <p>Catatan: {parsedNote.note}</p>}
         {o.returnReason && <p>Alasan retur: {o.returnReason}</p>}
         <div className="button-row">
           {o.status === "Menunggu pembayaran" && (
@@ -137,6 +150,21 @@ export function CodOrder({ order: o }: { order: Order }) {
               <Button disabled={busy}>Konfirmasi diterima & dibayar</Button>
             </Confirm>
           )}
+          <Button asChild variant="outline">
+            <a
+              href={buildOrderWhatsAppUrl(
+                state.settings.whatsapp,
+                o.id,
+                o.status,
+                "COD",
+                o.trackingNumber,
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <WhatsAppIcon size={15} /> Tanya pesanan via WhatsApp
+            </a>
+          </Button>
           <Go href="/pesanan" outline>
             Daftar pesanan
           </Go>

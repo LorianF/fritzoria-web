@@ -9,6 +9,8 @@ import {
   Copy,
   Maximize2,
   Minimize2,
+  Minus,
+  Plus,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +28,12 @@ import {
 } from "./shared";
 import { cleanReaderText } from "@/lib/store/reader-text";
 import { isPaid, uid } from "@/lib/store/logic";
+import {
+  clampReadingGoal,
+  computeReadingStats,
+  DEFAULT_READING_GOAL,
+  READING_GOAL_STORAGE_KEY,
+} from "@/lib/store/reading-goal";
 import { estimateReadingMinutes } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { ReaderNote } from "@/lib/store/types";
@@ -84,9 +92,35 @@ function saveReaderPrefs(prefs: {
   }
 }
 
+function loadReadingGoal(): number {
+  if (typeof window === "undefined") return DEFAULT_READING_GOAL;
+  try {
+    const raw = localStorage.getItem(READING_GOAL_STORAGE_KEY);
+    return raw ? clampReadingGoal(Number(raw)) : DEFAULT_READING_GOAL;
+  } catch {
+    return DEFAULT_READING_GOAL;
+  }
+}
+
 export function DigitalShelf() {
   const { state, books, isAdmin } = useStore();
   const [q, setQ] = useState("");
+  const [goalTarget, setGoalTarget] = useState<number>(DEFAULT_READING_GOAL);
+  useEffect(() => {
+    const saved = loadReadingGoal();
+    if (saved !== DEFAULT_READING_GOAL) {
+      queueMicrotask(() => setGoalTarget(saved));
+    }
+  }, []);
+  const updateGoal = (nextValue: number) => {
+    const clamped = clampReadingGoal(nextValue);
+    setGoalTarget(clamped);
+    try {
+      localStorage.setItem(READING_GOAL_STORAGE_KEY, String(clamped));
+    } catch {
+      /* ignore storage quota error */
+    }
+  };
   const owned = [
     ...new Set(
       state.orders
@@ -100,6 +134,7 @@ export function DigitalShelf() {
     ? books.filter((b) => b.readable && !owned.includes(b.slug)).map((b) => b.slug)
     : [];
   const shelfSlugs = [...owned, ...adminReadable];
+  const readingStats = computeReadingStats(books, state, shelfSlugs, goalTarget);
 
   const getStats = (slug: string) => {
     const key = `${state.session || "guest"}:${slug}`;
@@ -130,6 +165,86 @@ export function DigitalShelf() {
         title="Rak digital"
         description="Koleksi pembelian e-book tersinkron di akun Anda serta bacaan klasik gratis."
       />
+      <section className="reading-goal-card" aria-labelledby="reading-goal-title">
+        <div className="reading-goal-head">
+          <div>
+            <h2 id="reading-goal-title">Target baca {readingStats.year}</h2>
+            <p>
+              {readingStats.completedCount} dari {readingStats.target} buku
+              selesai dibaca di reader Fritzoria.
+            </p>
+          </div>
+          <div className="reading-goal-controls" aria-label="Atur target buku per tahun">
+            {[6, 12, 24].map((preset) => (
+              <button
+                type="button"
+                key={preset}
+                className={`reading-goal-chip${goalTarget === preset ? " active" : ""}`}
+                aria-pressed={goalTarget === preset}
+                onClick={() => updateGoal(preset)}
+              >
+                {preset} buku
+              </button>
+            ))}
+            <span className="reading-goal-stepper">
+              <button
+                type="button"
+                className="reading-goal-step"
+                aria-label="Kurangi target baca"
+                disabled={goalTarget <= 1}
+                onClick={() => updateGoal(goalTarget - 1)}
+              >
+                <Minus size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="reading-goal-step"
+                aria-label="Tambah target baca"
+                disabled={goalTarget >= 200}
+                onClick={() => updateGoal(goalTarget + 1)}
+              >
+                <Plus size={15} aria-hidden="true" />
+              </button>
+            </span>
+          </div>
+        </div>
+        <div className="reading-goal-progress">
+          <Progress
+            value={readingStats.percentOfGoal}
+            aria-label="Progres target baca tahunan"
+          />
+          <div className="reading-goal-progress-meta">
+            <span>{readingStats.percentOfGoal}% dari target tercapai</span>
+            <span>
+              {readingStats.inProgressCount > 0
+                ? `${readingStats.inProgressCount} buku sedang dibaca`
+                : "Mulai baca untuk mencatat progres nyata"}
+            </span>
+          </div>
+        </div>
+        <div className="reading-goal-stats">
+          <div>
+            <strong>{readingStats.completedCount}</strong>
+            <span>Selesai dibaca</span>
+          </div>
+          <div>
+            <strong>{readingStats.inProgressCount}</strong>
+            <span>Sedang dibaca</span>
+          </div>
+          <div>
+            <strong>{readingStats.totalBookmarks + readingStats.totalNotes}</strong>
+            <span>Bookmark & catatan</span>
+          </div>
+          <div>
+            <strong>
+              {readingStats.estimatedMinutesRead > 0
+                ? `${readingStats.estimatedMinutesRead} mnt`
+                : "0 mnt"}
+            </strong>
+            <span>Estimasi waktu baca</span>
+          </div>
+        </div>
+      </section>
       <section className="free-reader-banner">
         <div>
           <h2>Pride and Prejudice</h2>

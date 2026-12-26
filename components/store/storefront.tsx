@@ -7,6 +7,7 @@ import {Account,Auth,UpdatePassword} from './account';
 import {Cart,Checkout,Orders,OrderDetail} from './commerce';
 import {DigitalShelf,Reader} from './reader';
 import {Info,Help,Contact,Promos,Sources} from './info';
+import {TrackOrder} from './track-order';
 import {Admin} from './admin';
 import {useStore} from './provider';
 
@@ -48,6 +49,7 @@ function Routed({path,turnstileSiteKey}:{path:string[];turnstileSiteKey?:string}
   else if(root==='rak-digital')page=<DigitalShelf/>;
   else if(root==='baca'&&id)page=<Reader key={id} slug={id}/>;
   else if(root==='promo')page=<Promos/>;
+  else if(root==='lacak')page=<TrackOrder/>;
   else if(root==='bantuan')page=<Help/>;
   else if(root==='kontak')page=<Contact/>;
   else if(root==='sumber')page=<Sources/>;

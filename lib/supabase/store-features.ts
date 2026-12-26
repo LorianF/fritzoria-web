@@ -1,4 +1,17 @@
-import type { BookWaitlistEntry, ReaderNote, Review, Voucher } from "../store/types";
+import type {
+  BookWaitlistEntry,
+  ReaderNote,
+  Review,
+  StoreSettings,
+  Voucher,
+} from "../store/types";
+import {
+  normalizeWhatsAppNumber,
+  resolveStoreSettings,
+  sanitizeContactEmail,
+  sanitizeSocialUrl,
+  SOCIAL_PLATFORMS,
+} from "../store/contact";
 import { isMissingColumnError } from "./books";
 import { getSupabaseBrowserClient } from "./client";
 
@@ -162,7 +175,7 @@ export async function loadStoreBanner(): Promise<string | null> {
 export async function saveStoreBanner(value: string): Promise<string> {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 500) {
-    throw new Error("Teks banner harus 1–500 karakter.");
+    throw new Error("Teks banner harus 1-500 karakter.");
   }
   const { data, error } = await getSupabaseBrowserClient()
     .from("store_settings")
@@ -174,6 +187,104 @@ export async function saveStoreBanner(value: string): Promise<string> {
     .single();
   if (error) throw new Error(error.message || "Banner gagal disimpan.");
   return String(data.value);
+}
+
+export async function loadStoreSettings(): Promise<StoreSettings | null> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("store_settings")
+    .select("key,value");
+  if (error || !data) return null;
+  if (!Array.isArray(data)) {
+    const single = data as { key?: string; value?: string };
+    return single?.value
+      ? resolveStoreSettings({ [single.key || "home_banner"]: single.value })
+      : null;
+  }
+  const map: Record<string, string> = {};
+  for (const row of data as { key: string; value: string }[]) {
+    if (row?.key && typeof row.value === "string") {
+      map[row.key] = row.value;
+    }
+  }
+  return resolveStoreSettings(map);
+}
+
+export async function saveStoreSettings(
+  input: Partial<StoreSettings>,
+): Promise<StoreSettings> {
+  const db = getSupabaseBrowserClient();
+  const upserts: { key: string; value: string; updated_at: string }[] = [];
+  const deletes: string[] = [];
+  const now = new Date().toISOString();
+
+  if (input.homeBanner !== undefined) {
+    const banner = input.homeBanner.trim();
+    if (!banner || banner.length > 500) {
+      throw new Error("Teks banner harus 1-500 karakter.");
+    }
+    upserts.push({ key: "home_banner", value: banner, updated_at: now });
+  }
+
+  if (input.whatsapp !== undefined) {
+    const normalized = normalizeWhatsAppNumber(input.whatsapp);
+    if (!normalized) {
+      throw new Error(
+        "Nomor WhatsApp tidak valid. Gunakan format Indonesia, misalnya 085349851329.",
+      );
+    }
+    upserts.push({ key: "contact_whatsapp", value: normalized, updated_at: now });
+  }
+
+  if (input.email !== undefined) {
+    const email = sanitizeContactEmail(input.email);
+    if (email) {
+      upserts.push({ key: "contact_email", value: email, updated_at: now });
+    } else {
+      deletes.push("contact_email");
+    }
+  }
+
+  if (input.hours !== undefined) {
+    const hours = input.hours.trim();
+    if (hours.length > 120) {
+      throw new Error("Jam layanan maksimal 120 karakter.");
+    }
+    if (hours) {
+      upserts.push({ key: "contact_hours", value: hours, updated_at: now });
+    } else {
+      deletes.push("contact_hours");
+    }
+  }
+
+  for (const platform of SOCIAL_PLATFORMS) {
+    const raw = input[platform.id];
+    if (raw === undefined) continue;
+    const cleaned = sanitizeSocialUrl(platform.id, raw);
+    if (cleaned) {
+      upserts.push({ key: platform.settingKey, value: cleaned, updated_at: now });
+    } else {
+      deletes.push(platform.settingKey);
+    }
+  }
+
+  if (upserts.length > 0) {
+    const { error } = await db
+      .from("store_settings")
+      .upsert(upserts, { onConflict: "key" });
+    if (error) {
+      throw new Error(error.message || "Pengaturan toko gagal disimpan.");
+    }
+  }
+
+  if (deletes.length > 0) {
+    const { error } = await db.from("store_settings").delete().in("key", deletes);
+    if (error) {
+      throw new Error(error.message || "Pengaturan kosong gagal dibersihkan.");
+    }
+  }
+
+  const fresh = await loadStoreSettings();
+  return fresh || resolveStoreSettings(null);
 }
 
 export async function loadRemoteReviews(): Promise<Review[] | null> {

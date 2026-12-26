@@ -298,6 +298,10 @@ test('full store features + Xendit Live PostgreSQL migrations, RLS, vouchers, re
       await asUser(admin);
       await db.query("update public.store_settings set value='Rak buku pilihan terbaik.' where key='home_banner'");
       assert.equal((await db.query("select value from public.store_settings where key='home_banner'")).rows[0].value, 'Rak buku pilihan terbaik.');
+      await db.query("insert into public.store_settings(key, value) values ('contact_whatsapp', '6285349851329'), ('social_tiktok', 'https://www.tiktok.com/@fritzoria')");
+      assert.equal((await db.query("select value from public.store_settings where key='contact_whatsapp'")).rows[0].value, '6285349851329');
+      await db.query("delete from public.store_settings where key='social_tiktok'");
+      assert.equal((await db.query("select value from public.store_settings where key='social_tiktok'")).rows.length, 0);
 
       // Newsletter: anon can insert, cannot select; admin can select
       await db.exec('reset role; set role anon');

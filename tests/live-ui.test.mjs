@@ -98,7 +98,9 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
       });
     }
     if (u.pathname.endsWith('/store_settings')) {
-      return route.fulfill({ json: { value: 'Buku yang tepat, untuk setiap babak hidup.' } });
+      return route.fulfill({
+        json: [{ key: 'home_banner', value: 'Buku yang tepat, untuk setiap babak hidup.' }],
+      });
     }
     return route.fulfill({ json: [] });
   });
@@ -134,6 +136,18 @@ test('browser: Live checkout shows QRIS + Rp0 fee + voucher, creates live order,
         tickets: [],
         vouchers: [],
         banner: '',
+        settings: {
+          homeBanner: '',
+          whatsapp: '6285349851329',
+          email: '',
+          hours: 'Setiap hari, 09.00 - 21.00 WIB',
+          instagram: 'https://www.instagram.com/pramzjr/',
+          tiktok: '',
+          x: '',
+          youtube: '',
+          facebook: '',
+          threads: '',
+        },
         seen: [],
         progress: {},
         bookmarks: {},

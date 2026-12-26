@@ -15,6 +15,7 @@ import {
   RotateCcw,
   Check,
   Clock3,
+  Gift,
   Heart,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,6 +41,7 @@ import {
 } from "./shared";
 import { Confirm } from "./account";
 import { CodOrder } from "./cod-order";
+import { WhatsAppIcon } from "./social-links";
 import {
   money,
   unit,
@@ -47,6 +49,11 @@ import {
   cartError,
   suggestFreeShippingFillers,
 } from "@/lib/store/logic";
+import {
+  buildCartWhatsAppUrl,
+  buildOrderWhatsAppUrl,
+} from "@/lib/store/contact";
+import { parseOrderNote } from "@/lib/store/gift-note";
 import { freeShippingProgress } from "@/lib/store/admin-analytics";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -379,6 +386,24 @@ export function Cart() {
             Pesanan disimpan aman di akun Anda. Gratis ongkir mulai belanja
             Rp250.000 (setelah diskon voucher).
           </p>
+          <a
+            href={buildCartWhatsAppUrl(
+              state.settings.whatsapp,
+              state.cart.map((line) => ({
+                title:
+                  books.find((item) => item.slug === line.slug)?.title ||
+                  line.slug,
+                format: line.format === "ebook" ? "e-book" : "buku fisik",
+                qty: line.qty,
+              })),
+              t.total,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="cart-wa-link"
+          >
+            <WhatsAppIcon size={15} /> Tanya pesanan via WhatsApp
+          </a>
         </aside>
       </div>
     </div>
@@ -679,6 +704,7 @@ export function OrderDetail({
       </div>
     );
   if (!isGuestSimulated && o.method === "COD" && !invoice) return <CodOrder order={o} />;
+  const parsedNote = parseOrderNote(o.note);
 
   return (
     <div className={`wrap ${invoice ? "invoice-page" : ""}`}>
@@ -834,7 +860,18 @@ export function OrderDetail({
                 </div>
               ))}
             </div>
-            {o.note && <p className="muted">Catatan: {o.note}</p>}
+            {parsedNote.gift && (
+              <div className="gift-card-box">
+                <strong>
+                  <Gift size={15} aria-hidden="true" /> Kartu ucapan kado
+                </strong>
+                <p>{parsedNote.gift.message}</p>
+                <small>Dari: {parsedNote.gift.from}</small>
+              </div>
+            )}
+            {parsedNote.note && (
+              <p className="muted">Catatan: {parsedNote.note}</p>
+            )}
           </section>
 
           {o.address && (
@@ -931,6 +968,21 @@ export function OrderDetail({
                       Ajukan pengembalian
                     </Button>
                   )}
+                <Button asChild variant="outline">
+                  <a
+                    href={buildOrderWhatsAppUrl(
+                      state.settings.whatsapp,
+                      o.id,
+                      o.status,
+                      o.method,
+                      o.trackingNumber,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <WhatsAppIcon size={15} /> Tanya pesanan via WhatsApp
+                  </a>
+                </Button>
                 <Go href="/pesanan" outline>
                   Daftar pesanan
                 </Go>

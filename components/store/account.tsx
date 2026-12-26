@@ -35,10 +35,17 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
+import { Progress } from "@/components/ui/progress";
 import { useStore } from "./provider";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { Button, Input, Go, PageHead, Crumbs, Blank } from "./shared";
 import { isPaid, money } from "@/lib/store/logic";
+import {
+  clampReadingGoal,
+  computeReadingStats,
+  DEFAULT_READING_GOAL,
+  READING_GOAL_STORAGE_KEY,
+} from "@/lib/store/reading-goal";
 import type { Address } from "@/lib/store/types";
 export function Confirm({
   children,
@@ -585,10 +592,24 @@ const menu = [
   ["Pengaturan", "/akun/pengaturan", Settings],
 ] as const;
 export function Account({ section = "ringkasan" }: { section?: string }) {
-  const { state, update, updateAccount, isAdmin } = useStore();
+  const { state, books, update, updateAccount, isAdmin } = useStore();
   const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [address, setAddress] = useState<Address | undefined>();
+  const [goalTarget, setGoalTarget] = useState(DEFAULT_READING_GOAL);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(READING_GOAL_STORAGE_KEY);
+      if (raw) {
+        const clamped = clampReadingGoal(Number(raw));
+        if (clamped !== DEFAULT_READING_GOAL) {
+          queueMicrotask(() => setGoalTarget(clamped));
+        }
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+  }, []);
   const profile = state.profiles.find((p) => p.email === state.session);
   if (!profile)
     return (
@@ -604,6 +625,21 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
     );
   const orders = state.orders.filter((o) => o.email === profile.email);
   const addresses = state.addresses.filter((a) => a.email === profile.email);
+  const ownedEbookSlugs = [
+    ...new Set(
+      orders
+        .filter(isPaid)
+        .flatMap((o) =>
+          o.lines.filter((l) => l.format === "ebook").map((l) => l.slug),
+        ),
+    ),
+  ];
+  const readingStats = computeReadingStats(
+    books,
+    state,
+    ownedEbookSlugs,
+    goalTarget,
+  );
   const notifications = orders
     .flatMap((o) =>
       o.history.map((h, i) => ({
@@ -718,6 +754,59 @@ export function Account({ section = "ringkasan" }: { section?: string }) {
                   <p className="muted">
                     Belum ada pesanan. Temukan buku pertamamu di katalog.
                   </p>
+                )}
+              </div>
+              <div className="panel">
+                <h2>Aktivitas membaca</h2>
+                {readingStats.recentItem ? (
+                  <>
+                    <p>
+                      <strong>{readingStats.recentItem.title}</strong> ·{" "}
+                      {readingStats.recentItem.author}
+                    </p>
+                    <div className="reading-goal-progress" style={{ marginBottom: 14 }}>
+                      {readingStats.recentItem.percent !== null && (
+                        <Progress
+                          value={readingStats.recentItem.percent}
+                          aria-label={`Progres membaca ${readingStats.recentItem.title}`}
+                        />
+                      )}
+                      <div className="reading-goal-progress-meta">
+                        <span>
+                          {readingStats.recentItem.percent !== null
+                            ? `${readingStats.recentItem.percent}% (Hal. ${readingStats.recentItem.currentPage + 1} / ${readingStats.recentItem.totalPages})`
+                            : `Halaman ${readingStats.recentItem.currentPage + 1}`}
+                        </span>
+                        <span>
+                          Target {readingStats.year}: {readingStats.completedCount}/
+                          {readingStats.target} selesai
+                        </span>
+                      </div>
+                    </div>
+                    <div className="button-row">
+                      <Go href={`/baca/${readingStats.recentItem.slug}`}>
+                        Lanjutkan membaca
+                      </Go>
+                      <Go href="/rak-digital" outline>
+                        Rak digital
+                      </Go>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="muted">
+                      Belum ada progres membaca tercatat. Target tahunan Anda{" "}
+                      {readingStats.target} buku.
+                    </p>
+                    <div className="button-row">
+                      <Go href="/baca/pride-and-prejudice">
+                        Baca klasik gratis
+                      </Go>
+                      <Go href="/rak-digital" outline>
+                        Buka rak digital
+                      </Go>
+                    </div>
+                  </>
                 )}
               </div>
               <Go href="/katalog">Cari bacaan berikutnya</Go>
